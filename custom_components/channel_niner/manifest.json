@@ -1,6 +1,7 @@
 {
   "domain": "channel_niner",
   "name": "Channel Niner",
+  "categories": ["vehicles_transport.flights"],
   "codeowners": ["@FortranFour"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "websocket_api"],
