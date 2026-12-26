@@ -114,6 +114,9 @@ with sync_playwright() as p:
     page.wait_for_timeout(300)
     check("ship photo and its credit", page.evaluate("[c.shadowRoot.querySelector('.photo img')?.alt,c.shadowRoot.querySelector('.photo div')?.textContent]"),
           ["Example Star at sea", "Photo: A. <b>N</b> · 2020 · CC0 · Wikimedia Commons"])
+    page.evaluate("()=>{window.photo.note='Sister ship <i>X</i>, not this ship';c._photos.clear();c._pick('1');c._pick('1')}")
+    page.wait_for_timeout(300)
+    check("a stand-in says so", page.evaluate("[...c.shadowRoot.querySelectorAll('.photo div')].map(d=>d.textContent)[0]"), "Sister ship <i>X</i>, not this ship")
     page.evaluate("()=>{log.length=0;c._pick('5')}")
     page.wait_for_timeout(100)
     check("small boats are not looked up", page.evaluate("log.filter(x=>x.includes('photo')).length"), 0)

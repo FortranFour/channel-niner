@@ -148,6 +148,7 @@
     .photo img { display: block; width: 200px; max-width: 100%; min-height: 100px; border-radius: 10px;
       background: var(--secondary-background-color, #e5e5e5); }
     .photo div { font-size: 11px; line-height: 16px; }
+    .photo .note { padding-top: 2px; color: var(--primary-text-color); }
     .empty { padding: 12px 4px; font-size: 13px; color: var(--secondary-text-color); }
     .rest { padding: 4px 4px 6px 44px; font-size: 12px; color: var(--secondary-text-color); }
   `;
@@ -415,7 +416,7 @@
           summary: 'Summary on top', labels: 'Names on the map', photos: 'Photographs', predict: 'Smooth motion',
           tile_url: 'Other map source' }[field.name]),
         computeHelper: (field) => ({ rows: 'The nearest ones. The rest are faded on the map.',
-          photos: 'Shown for an aircraft you tap, from airport-data.com.',
+          photos: 'Shown for an aircraft you tap: the aircraft itself, or one of the same model.',
           predict: 'Moves aircraft along their expected path between updates.',
           tile_url: 'Leave empty for the plain light and dark map. Otherwise an address with {z}, {x} and {y}.' }[field.name]),
       };
@@ -990,12 +991,14 @@
     }
 
     _photoRequest(item) {
-      return /^[0-9a-f]{6}$/i.test(item.id) && { type: 'channel_niner/photo', hex: item.id, registration: item.registration };
+      return /^[0-9a-f]{6}$/i.test(item.id) && { type: 'channel_niner/photo', hex: item.id, registration: item.registration, model: item.code.slice(0, 8) };
     }
 
-    _photoCredit(found) { return '© ' + (text(found.photographer) || 'Photographer not named'); }
-
-    get _photoSite() { return 'airport-data.com'; }
+    // Those from Wikimedia Commons have a license. The year is worth knowing: ships are repainted.
+    _photoCredit(found) {
+      if (!('license' in found)) return ['© ' + (text(found.photographer) || 'Photographer not named'), 'airport-data.com'];
+      return ['Photo: ' + (text(found.photographer) || 'not named'), text(found.year), text(found.license), 'Wikimedia Commons'].filter(Boolean);
+    }
 
     _lookUp(item) {
       this._lookUpRoute(item.flight);
@@ -1058,18 +1061,21 @@
           return link;
         };
         const picture = element('img');
-        picture.alt = text(found.title) || 'Photograph of ' + (item.registration || item.name);
+        picture.alt = text(found.note) || text(found.title) || 'Photograph of ' + (item.registration || item.name);
         picture.title = text(found.title);
         picture.referrerPolicy = 'no-referrer';
         picture.onerror = () => { this._photos.set(item.id, null); frame.remove(); };
         picture.src = found.image;
         const over = page();
         over.append(picture);
-        const credit = element('div', '', this._photoCredit(found) + ' · ');
+        const credits = this._photoCredit(found);
         const site = page();
-        site.textContent = this._photoSite;
+        site.textContent = credits.pop();
+        const credit = element('div', 'by', credits.join(' · ') + ' · ');
         credit.append(site);
-        frame.append(over, credit);
+        frame.append(over);
+        if (text(found.note)) frame.append(element('div', 'note', text(found.note)));
+        frame.append(credit);
         this._photos.set(item.id, frame);
       } catch (error) {
         this._photos.delete(item.id);
@@ -1128,7 +1134,7 @@
       const own = { rows: 'Ships in the list', resting: 'Ships at rest' };
       const help = { rows: 'Ships under way come first, then the nearest. The rest are faded on the map.',
         resting: 'Docked or at anchor. Large means 100 meters (330 feet) or longer.',
-        photos: 'Shown for a ship you tap, from Wikimedia Commons. Few small boats have one.',
+        photos: 'Shown for a ship you tap: the ship itself, or for some a sister ship. Few small boats have one.',
         predict: 'Moves ships along their course between updates. Positions can be several minutes old.' };
       const names = ['title', 'rows', 'height', 'tile_url'];
       const [title, rows, height, tiles] = names.map((name) => form.schema.find((field) => field.name === name));
@@ -1206,14 +1212,7 @@
 
     _measure(item) { return item.still ? 'At rest' : item.speed.toFixed(item.speed < 10 ? 1 : 0) + ' knots'; }
 
-    _photoRequest(item) { return item.imo && { type: 'channel_niner/ship_photo', ship: item.id }; }
-
-    // The year is worth knowing: ships are repainted.
-    _photoCredit(found) {
-      return ['Photo: ' + (text(found.photographer) || 'not named'), text(found.year), text(found.license)].filter(Boolean).join(' · ');
-    }
-
-    get _photoSite() { return 'Wikimedia Commons'; }
+    _photoRequest(item) { return (item.imo || (item.flag === 'US' && item.length >= 90)) && { type: 'channel_niner/ship_photo', ship: item.id }; }
 
     _lookUp(item) { this._lookUpPhoto(item); }
 

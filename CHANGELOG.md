@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Many small aircraft have never been photographed for airport-data.com. For about 110 common types, the card now shows
+  one of the same model instead, from Wikimedia Commons, and says so: "Typical Cessna 172, not this aircraft".
+- The same for US Navy support ships, national security cutters and some others: a sister ship, named as such.
+
 ## 0.3.0
 
 - Photographs of ships you tap, from Wikimedia Commons, with the photographer, year and license. One is shown only if

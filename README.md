@@ -118,6 +118,8 @@ actions:
 - **What a ship says about itself is typed in by its crew.** Types, sizes and destinations can be wrong or out of date.
 - **Ship photographs** are looked up by IMO number, which small boats do not have, and shown only if the name agrees too.
   They can be old; the year is given.
+- **Some photographs are stand-ins.** Many small aircraft have never been photographed. For about 110 common types you
+  see another of the same model, and for some US Navy and Coast Guard ships a sister ship. The card says so below it.
 
 ## Your privacy
 
@@ -127,7 +129,7 @@ actions:
 | [Open Waters](https://openwaters.io/ais/) | The area around your place, from the same rounded middle | At every ship update, if ships are on |
 | [adsb.lol](https://www.adsb.lol) | Flight numbers | For the flight in the summary and those you tap |
 | [airport-data.com](https://airport-data.com) | An aircraft's address and registration | When you tap an aircraft |
-| [Wikimedia](https://commons.wikimedia.org) | A ship's IMO number, then the picture itself | When you tap a ship |
+| [Wikimedia](https://commons.wikimedia.org) | A ship's IMO number or the name of a stand-in's file, then the picture itself | When you tap a ship, or an aircraft without a photograph of its own |
 | [OpenFreeMap](https://openfreemap.org) | Which part of the map you look at | When a map is shown |
 
 Photographs and maps are loaded by your browser, the rest by Home Assistant. If OpenFreeMap cannot be reached the
@@ -143,7 +145,7 @@ This card shows data that others give away. Please read their terms.
 - Ships: [Open Waters AIS](https://openwaters.io/ais/), free for **non-commercial use**, and the networks it names,
   such as [AISHub](https://www.aishub.net). They are credited on the card.
 - Photographs of aircraft: [airport-data.com](https://airport-data.com), © their photographers.
-- Photographs of ships: [Wikimedia Commons](https://commons.wikimedia.org), each under the license named below it.
+- Photographs of ships, and stand-ins: [Wikimedia Commons](https://commons.wikimedia.org), each under the license named below it.
 - Maps: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://www.openmaptiles.org/), data from
   [OpenStreetMap](https://www.openstreetmap.org/copyright).
 - Drawn with Leaflet, MapLibre GL and maplibre-gl-leaflet; their

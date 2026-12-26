@@ -177,6 +177,19 @@ async def test_routes_and_photos(hass, aioclient_mock, hass_ws_client):
     aioclient_mock.get(PHOTO, json={"data": [{**good, "image": "https://evil.example/airport-data.com/a.jpg"}]})
     assert (await ask("photo", hex="abc124"))["photo"] is None
 
+    # None of its own: one of the same model, and asked for only once.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(PHOTO, status=404)
+    aioclient_mock.get(re.compile(r"https://commons\.wikimedia\.org/.*"), json={"query": {"pages": [{
+        "title": "File:C.jpg", "imageinfo": [{"mime": "image/jpeg", "thumburl": "https://upload.wikimedia.org/c.jpg",
+                                              "descriptionurl": "https://commons.wikimedia.org/wiki/File:C.jpg"}]}]}})
+    other = (await ask("photo", hex="abc125", model="c172"))["photo"]
+    assert other["image"].endswith("/c.jpg") and other["note"] == "Typical Cessna 172, not this aircraft"
+    before = aioclient_mock.call_count
+    assert (await ask("photo", hex="abc125", model="C172"))["photo"] == other
+    assert (await ask("photo", hex="abc125", model="ZZZZ"))["photo"] is None
+    assert aioclient_mock.call_count == before
+
 
 async def test_card_without_setup(hass, hass_ws_client):
     assert await async_setup_component(hass, DOMAIN, {})

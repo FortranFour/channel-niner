@@ -69,6 +69,7 @@ from .ship_photos import (
     read_photo,
     read_ship_category,
 )
+from .stand_ins import sister_ship, typical_aircraft
 from .ships import (
     SeaSummary,
     Ship,
@@ -144,6 +145,7 @@ class WatchedCoordinator[DataT: (Sky, Sea)](DataUpdateCoordinator[DataT]):
         self._slow = timedelta(seconds=slow)
         self._fast = min(timedelta(seconds=fast), self._slow)
         self._watchers = 0
+        self._stand_ins: dict[str, tuple[float, dict[str, str] | None]] = {}
         self._session = async_get_clientsession(hass)
         super().__init__(
             hass, _LOGGER, config_entry=entry, name=name, update_interval=self._slow
@@ -218,6 +220,20 @@ class WatchedCoordinator[DataT: (Sky, Sea)](DataUpdateCoordinator[DataT]):
                 await asyncio.sleep(BUSY_WAIT + random.random())
         except (aiohttp.ClientError, TimeoutError, ValueError) as error:
             raise UpdateFailed(f"{url.split('/')[2]}: {error}") from error
+
+    async def _stand_in(self, found: tuple[str, str] | None) -> dict[str, str] | None:
+        """A picture of another one like it, with a note that says so."""
+        if found is None:
+            return None
+        file, note = found
+        kept = self._stand_ins.get(file)
+        if kept and time.time() - kept[0] < PHOTO_KEPT:
+            photo = kept[1]
+        else:
+            photo = read_photo(await self._fetch(COMMONS, ask_file(file)))
+            self._keep(self._stand_ins, file, photo)
+        return {**photo, "note": note} if photo else None
+
     @staticmethod
     def _keep(store: dict[str, tuple[float, Any]], key: str, value: Any) -> None:
         store.pop(key, None)
@@ -313,7 +329,15 @@ class NinerCoordinator(WatchedCoordinator[Sky]):
         self._keep(self._routes, callsign, stops)
         return stops
 
-    async def async_photo(self, code: str, registration: str) -> dict[str, str] | None:
+    async def async_photo(
+        self, code: str, registration: str, model: str = ""
+    ) -> dict[str, str] | None:
+        """A photograph of one aircraft, or else of another of its type."""
+        return await self._own_photo(code, registration) or await self._stand_in(
+            typical_aircraft(model)
+        )
+
+    async def _own_photo(self, code: str, registration: str) -> dict[str, str] | None:
         """A small photograph of one aircraft, with its page and photographer."""
         code = code.strip().upper()
         if not HEX.match(code):
@@ -425,9 +449,17 @@ class SeaCoordinator(WatchedCoordinator[Sea]):
         )
 
     async def async_photo(self, ship_id: str) -> dict[str, str] | None:
-        """A photograph of a ship now listed, if Commons has one that is surely of it."""
+        """A photograph of a ship now listed, or else of a sister."""
         ship = next((s for s in self.data.ships if s.id == ship_id), None) if self.data else None
-        if ship is None or ship.imo is None:
+        if ship is None:
+            return None
+        return await self._own_photo(ship) or await self._stand_in(
+            sister_ship(ship.name, ship.flag, ship.length)
+        )
+
+    async def _own_photo(self, ship: Ship) -> dict[str, str] | None:
+        """One that Commons has and that is surely of it."""
+        if ship.imo is None:
             return None
         key = f"{ship.imo} {ship.name}"
         kept = self._photos.get(key)

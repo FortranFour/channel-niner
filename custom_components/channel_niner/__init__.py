@@ -178,6 +178,7 @@ async def ws_route(
         vol.Required("type"): f"{DOMAIN}/photo",
         vol.Required("hex"): vol.All(str, vol.Length(max=8)),
         vol.Optional("registration", default=""): vol.All(str, vol.Length(max=16)),
+        vol.Optional("model", default=""): vol.All(str, vol.Length(max=8)),
     }
 )
 @websocket_api.async_response
@@ -188,7 +189,9 @@ async def ws_photo(
     if (coordinator := _coordinator(hass, connection, msg)) is None:
         return
     try:
-        photo = await coordinator.async_photo(msg["hex"], msg["registration"])
+        photo = await coordinator.async_photo(
+            msg["hex"], msg["registration"], msg["model"]
+        )
     except UpdateFailed as error:
         connection.send_error(msg["id"], "unavailable", str(error))
         return
