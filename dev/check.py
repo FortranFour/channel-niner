@@ -133,6 +133,18 @@ with sync_playwright() as p:
     page.evaluate("()=>{window.refuse='ships_off';make({},false,'channel-niner-ships-card')}")
     page.wait_for_timeout(1200)
     check("explains when ships are off", text(".notice"), lambda t: "Also look for ships" in t[0])
+    page.evaluate("()=>{window.refuse=false;make({center:[40.7,-73.9],center_name:'The Pier'})}")
+    page.wait_for_timeout(1500)
+    check("another middle", page.evaluate("[c._home,c._button.title,c._head.hidden]"), [[40.7, -73.9], "Recenter on The Pier", True])
+    check("aircraft measured from there", page.evaluate("(()=>{const a=c._aircraft[0];return Math.abs(a.miles-Math.hypot((a.lat-40.7)*69.1,(a.lon+73.9)*52.4))})()"), lambda d: d < 0.1)
+    page.evaluate("make({center:[40.7,-73.9]},false,'channel-niner-ships-card')")
+    page.wait_for_timeout(1500)
+    check("ships too, without the distance sent", page.evaluate("""()=>{pushSea({ships:sea().ships.map(({miles,bearing,...s})=>s)});const a=c._aircraft[0];
+      return Math.abs(a.miles-Math.hypot((a.lat-40.7)*69.1,(a.lon+73.9)*52.4))}"""), lambda d: d < 0.1)
+    check("shown in the list", " ".join(text(".end .sub")), lambda s: " mi " in s and "NaN" not in s)
+    for wrong in ("'x'", "[1]", "[91,0]", "['1',2]"):
+        page.evaluate(f"make({{center:{wrong}}})")
+        check("not a middle: " + wrong, page.evaluate("c._middle"), None)
     check("both in the card picker", page.evaluate("customCards.map(x=>x.type)"), ["channel-niner-card", "channel-niner-ships-card"])
     check("no errors", errors, [])
 server.shutdown()

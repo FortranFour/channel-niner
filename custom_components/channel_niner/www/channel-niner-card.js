@@ -302,18 +302,23 @@
     P8: 'Boeing P-8 Poseidon', C17: 'Boeing C-17 Globemaster III', C130: 'Lockheed C-130 Hercules', C30J: 'Lockheed C-130J Hercules',
   };
 
-  function readAircraft(raw, home) {
-    const lat = number(raw?.lat);
-    const lon = number(raw?.lon);
-    if (lat === null || lon === null || !raw.hex) return null;
-    // Same limits as the banner: in the air, position at most 30 seconds old.
-    if (raw.alt_baro === 'ground' || (number(raw.seen_pos) ?? 999) > 30) return null;
+  // How far a place is from the middle of the map, in miles, and which way.
+  function fromMiddle(home, lat, lon) {
     const rad = Math.PI / 180;
     const dLat = (lat - home[0]) * rad;
     const dLon = (lon - home[1]) * rad;
     const a = Math.sin(dLat / 2) ** 2 + Math.cos(home[0] * rad) * Math.cos(lat * rad) * Math.sin(dLon / 2) ** 2;
     const y = Math.sin(dLon) * Math.cos(lat * rad);
     const x = Math.cos(home[0] * rad) * Math.sin(lat * rad) - Math.sin(home[0] * rad) * Math.cos(lat * rad) * Math.cos(dLon);
+    return { miles: 7917.5 * Math.asin(Math.sqrt(a)), bearing: (Math.atan2(y, x) / rad + 360) % 360 };
+  }
+
+  function readAircraft(raw, home) {
+    const lat = number(raw?.lat);
+    const lon = number(raw?.lon);
+    if (lat === null || lon === null || !raw.hex) return null;
+    // Same limits as the banner: in the air, position at most 30 seconds old.
+    if (raw.alt_baro === 'ground' || (number(raw.seen_pos) ?? 999) > 30) return null;
     const flight = text(raw.flight);
     return {
       id: String(raw.hex), lat, lon, flight,
@@ -325,8 +330,7 @@
       speed: number(raw.gs), track: number(raw.track) ?? number(raw.true_heading),
       climb: number(raw.baro_rate) ?? number(raw.geom_rate) ?? 0,
       seen: number(raw.seen_pos), turn: number(raw.track_rate), kind: kindOf(text(raw.t), text(raw.desc), raw.category, AIRLINE.test(flight), number(raw.gs) ?? 0),
-      miles: 7917.5 * Math.asin(Math.sqrt(a)),
-      bearing: (Math.atan2(y, x) / rad + 360) % 360,
+      ...fromMiddle(home, lat, lon),
     };
   }
 
@@ -471,8 +475,14 @@
 
     getGridOptions() { return { columns: 12, min_columns: 6, rows: 'auto' }; }
 
+    // Another middle for the map than the home, from the card's settings.
+    get _middle() {
+      const [lat, lon] = Array.isArray(this._config.center) ? this._config.center.map((value) => number(value)) : [];
+      return number(lat) !== null && number(lon) !== null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lat, lon] : null;
+    }
+
     get _home() {
-      return this._sky?.center ?? [this._hass.config.latitude, this._hass.config.longitude];
+      return this._middle ?? this._sky?.center ?? [this._hass.config.latitude, this._hass.config.longitude];
     }
 
     get _range() { return this._sky?.range ?? 10; }
@@ -494,8 +504,9 @@
       this._mapEl.id = 'map';
       this._button = element('button', 'center');
       this._button.type = 'button';
-      this._button.title = 'Recenter on home';
-      this._button.setAttribute('aria-label', 'Recenter on home');
+      const recenter = 'Recenter on ' + (this._middle ? text(this._config.center_name) || 'the middle' : 'home');
+      this._button.title = recenter;
+      this._button.setAttribute('aria-label', recenter);
       this._button.innerHTML = icon(LOCATE, 22);
       this._button.append(element('span', '', 'Recenter'));
       this._button.addEventListener('click', () => this._recenter());
@@ -712,7 +723,8 @@
       this._notice.hidden = !this._failed;
       this._notice.textContent = this._sky?.problem
         ? this._setUpHint(this._sky.problem) : 'Live positions are unavailable. Trying again…';
-      const { headline, details, route, low } = this._sky ?? {};
+      // The summary is worded from the home, so it does not go with another middle.
+      const { headline, details, route, low } = this._middle ? {} : this._sky ?? {};
       this._head.hidden = !this._config.summary || !headline;
       if (headline) {
         this._head.className = 'head' + (low ? ' low' : this._calm ? ' quiet' : '');
@@ -1185,7 +1197,7 @@
         still: !moving, speed: raw.speed, longest: 480, // Seconds. Some places are heard from only every five minutes.
         track: moving ? raw.course ?? raw.heading : raw.heading ?? raw.course, turn: 0, climb: 0,
         seen: Math.max(0, Date.now() / 1000 - raw.heard), heard: raw.heard, length: raw.length, destination: raw.destination,
-        flag: raw.flag, imo: raw.imo, miles: raw.miles, bearing: raw.bearing };
+        flag: raw.flag, imo: raw.imo, ...(this._middle ? fromMiddle(home, raw.lat, raw.lon) : { miles: raw.miles, bearing: raw.bearing }) };
     }
 
     _accept(list, time) { super._accept(list, time, time); }

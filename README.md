@@ -48,7 +48,13 @@ labels: true     # names on the map
 photos: true     # a photograph of what you tap
 predict: true    # smooth motion between updates
 tile_url: ""     # another map source, such as https://tile.openstreetmap.org/{z}/{x}/{y}.png
+center: [40.6892, -74.0445]        # another middle for the map than your home
+center_name: Statue of Liberty     # and what to call it
 ```
+
+`center` is for a dashboard you share: the map, the ring, distances and directions are then from there, and the summary,
+which is worded from your home, is left out. Positions are still looked up around your home, and Home Assistant still
+sends your home's position to the browser, so someone with a login can find it.
 
 To zoom, pinch, use the wheel or the + and − buttons.
 

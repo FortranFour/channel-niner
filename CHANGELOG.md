@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- `center`: another middle for a card's map than your home, such as a landmark, for a dashboard you share. Distances
+  and directions in that card are then from there, and the summary, which is worded from your home, is left out.
+
 ## 0.3.1
 
 - Many small aircraft have never been photographed for airport-data.com. For about 110 common types, the card now shows
