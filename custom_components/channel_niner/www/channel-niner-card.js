@@ -74,18 +74,15 @@
   const CSS = `
     :host { display: block; }
     ha-card { padding: 12px 0 10px; }
-    .title { padding: 2px 16px 24px; font-size: 20px; line-height: 1.4; font-weight: 500;
+    .title { padding: 4px 16px 12px; font-size: var(--ha-card-header-font-size, 24px); line-height: 1.2;
       color: var(--ha-card-header-color, var(--primary-text-color)); }
-    .title:has(+ .head[hidden]) { padding-bottom: 12px; }
-    .head { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; margin: 0 12px 14px;
-      padding: 10px 11px 10px 0; border: 1px solid var(--divider-color, rgba(33, 33, 33, 0.09)); border-radius: 14px;
-      border-color: color-mix(in srgb, var(--primary-text-color, #212121) 9%, transparent);
-      background: rgba(3, 169, 244, 0.06); background: color-mix(in srgb, var(--primary-color, #03a9f4) 6%, transparent); }
+    .head { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; margin: 0 12px 12px;
+      padding: 10px 12px 10px 4px; border-radius: 12px; background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.08); }
     .head svg { margin: 0 auto; color: var(--primary-color, #03a9f4); }
     .head.low svg { color: #ef6c00; }
     .head.quiet svg { color: var(--secondary-text-color); }
-    .head b { display: block; font-size: 14px; line-height: 22.4px; font-weight: 500; letter-spacing: 0.1px; }
-    .head span { display: block; font-size: 12px; line-height: 14.4px; letter-spacing: 0.4px; }
+    .head b { display: block; font-size: 14px; line-height: 20px; font-weight: 500; }
+    .head span { font-size: 12px; line-height: 17px; }
     .credit { padding: 2px 16px 0; font-size: 11px; color: var(--secondary-text-color); }
     .credit a { color: inherit; }
     .map { position: relative; isolation: isolate; height: 340px; margin: 0 12px; border-radius: 14px;
@@ -398,68 +395,36 @@
 
     static getConfigForm() {
       const yes = { boolean: {} };
-      const pixels = (min, max, step = 1) => ({ number: { min, max, step, mode: 'box', unit_of_measurement: 'px' } });
-      const section = (title, icon, schema) => ({ type: 'expandable', name: '', flatten: true, title, icon, schema });
       return {
         schema: [
           { name: 'title', selector: { text: {} } },
-          { name: 'summary', default: true, selector: yes },
-          { name: 'rows', default: 5, selector: { number: { min: 0, max: 30, mode: 'slider' } } },
-          section('Map', 'mdi:map-outline', [
-            { name: 'height', default: 340, selector: pixels(160, 1200, 10) },
+          { name: 'rows', default: 5, selector: { number: { min: 0, max: 30, mode: 'box' } } },
+          { name: 'height', default: 340, selector: { number: { min: 160, max: 1200, step: 10, mode: 'box', unit_of_measurement: 'px' } } },
+          { type: 'grid', name: '', schema: [
+            { name: 'summary', default: true, selector: yes },
             { name: 'labels', default: true, selector: yes },
-            { name: 'legend', default: true, selector: yes },
-            { name: 'predict', default: true, selector: yes },
-            { name: 'tile_url', selector: { text: {} } },
-          ]),
-          section('Aircraft details', 'mdi:airplane', [
             { name: 'photos', default: true, selector: yes },
-          ]),
-          section('Appearance', 'mdi:palette-outline', [
-            { type: 'grid', name: '', schema: [
-              { name: 'title_size', default: 20, selector: pixels(10, 48) },
-              { name: 'title_weight', default: '500', selector: { select: { mode: 'dropdown', options: [
-                { value: '400', label: 'Regular' }, { value: '500', label: 'Medium' }, { value: '700', label: 'Bold' }] } } },
-            ] },
-            { name: 'corner_radius', selector: pixels(0, 40) },
-          ]),
+            { name: 'predict', default: true, selector: yes },
+          ] },
+          { name: 'tile_url', selector: { text: {} } },
         ],
-        computeLabel: (field) => ({ title: 'Title', summary: 'Summary above the map', rows: 'Aircraft in the list',
-          height: 'Height', labels: 'Names on the map', legend: 'Color key', predict: 'Smooth motion',
-          tile_url: 'Other map source', photos: 'Photographs', title_size: 'Title size', title_weight: 'Title weight',
-          corner_radius: 'Rounded corners' }[field.name] ?? field.title),
+        computeLabel: (field) => ({ title: 'Title', rows: 'Aircraft in the list', height: 'Height of the map',
+          summary: 'Summary on top', labels: 'Names on the map', photos: 'Photographs', predict: 'Smooth motion',
+          tile_url: 'Other map source' }[field.name]),
         computeHelper: (field) => ({ rows: 'The nearest ones. The rest are faded on the map.',
-          predict: 'Moves aircraft along their expected path between updates.',
-          tile_url: 'Leave empty for the plain light and dark map. Otherwise an address with {z}, {x} and {y}.',
           photos: 'Shown for an aircraft you tap, from airport-data.com.',
-          corner_radius: 'Leave empty to follow your theme.' }[field.name]),
+          predict: 'Moves aircraft along their expected path between updates.',
+          tile_url: 'Leave empty for the plain light and dark map. Otherwise an address with {z}, {x} and {y}.' }[field.name]),
       };
     }
 
     setConfig(config) {
-      const old = this._config;
-      this._config = { rows: 5, height: 340, summary: true, labels: true, legend: true, predict: true, photos: true, ...config };
+      this._config = { rows: 5, height: 340, summary: true, labels: true, predict: true, photos: true, ...config };
       this._config.rows = Math.max(0, Number(this._config.rows) || 0);
       if (!this._built) return;
-      this._dress();
-      // Only these need the map drawn again. The rest changes in place, without a flicker while you type.
-      if (['height', 'labels', 'predict', 'tile_url'].some((name) => old[name] !== this._config[name])) {
-        this.disconnectedCallback();
-        if (this.isConnected) this.connectedCallback();
-      } else {
-        this._draw();
-      }
-    }
-
-    _dress() {
-      const { title, title_size: size, title_weight: weight, corner_radius: radius, legend } = this._config;
-      const px = (value) => (value != null && value !== '' && Number(value) >= 0 ? Number(value) + 'px' : '');
-      this._title.textContent = title ? String(title) : '';
-      this._title.hidden = !title;
-      this._title.style.fontSize = Number(size) > 0 ? px(size) : '';
-      this._title.style.fontWeight = /^[1-9]00$/.test(String(weight)) ? String(weight) : '';
-      this._card.style.borderRadius = px(radius);
-      this._key.hidden = legend === false;
+      // Changed in the editor: start afresh.
+      this.disconnectedCallback();
+      if (this.isConnected) this.connectedCallback();
     }
 
     set hass(hass) {
@@ -545,13 +510,10 @@
         key.append(label);
       }
       this._list = element('div', 'list');
-      this._title = element('div', 'title');
-      this._card = card;
-      this._key = key;
-      this._dress();
+      if (this._config.title) card.append(element('div', 'title', String(this._config.title)));
       const credit = element('div', 'credit');
       credit.innerHTML = 'Positions: ' + this._link('https://adsb.fi', 'adsb.fi') + ' · Routes: ' + this._link('https://www.adsb.lol', 'adsb.lol');
-      card.append(this._title, this._head, frame, key, this._list, credit);
+      card.append(this._head, frame, key, this._list, credit);
       this.shadowRoot.replaceChildren(sheet, style, card);
       this._drawList();
       try {

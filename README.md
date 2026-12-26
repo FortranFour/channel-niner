@@ -33,22 +33,18 @@ Home Assistant and go on from step 3.
 
 ## The card
 
-Everything can be set in the card's visual editor. In YAML, these are the defaults:
+Everything can be set in the card's editor. In YAML, these are the defaults:
 
 ```yaml
 type: custom:channel-niner-card
-title: ""        # shown at the top of the card
+title: ""        # shown above the card
 rows: 5          # aircraft in the list; the others are faded on the map
 height: 340      # of the map, in pixels
 summary: true    # the summary above the map
 labels: true     # names on the map
 photos: true     # a photograph of the aircraft you tap
 predict: true    # smooth motion between updates
-legend: true     # the color key below the map
 tile_url: ""     # another map source, such as https://tile.openstreetmap.org/{z}/{x}/{y}.png
-title_size: 20   # in pixels
-title_weight: 500
-corner_radius:   # in pixels; empty follows your theme
 ```
 
 To zoom, pinch, use the wheel or the + and − buttons.

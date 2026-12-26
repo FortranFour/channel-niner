@@ -1,12 +1,5 @@
 # Changelog
 
-## 0.2.0
-
-- A fuller visual editor, in sections: map, aircraft details and appearance.
-- New settings: `title_size`, `title_weight`, `corner_radius` and `legend`.
-- A lighter title and a more compact summary.
-- Changing the title or appearance in the editor no longer redraws the map.
-
 ## 0.1.1
 
 - When adsb.fi is busy, for example because another program at home asked it in the same second, wait and try
