@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- When adsb.fi is busy, for example because another program at home asked it in the same second, wait and try
+  again, and keep showing the last positions for up to 90 seconds before saying that they are unavailable.
+
 ## 0.1.0
 
 First release.

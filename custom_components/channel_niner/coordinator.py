@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 import logging
 import math
+import random
 import re
 import time
 from typing import Any
@@ -53,6 +55,10 @@ TIMEOUT = aiohttp.ClientTimeout(total=15)
 ROUTE_KEPT = 12 * 3600
 PHOTO_KEPT = 12 * 3600
 CACHE_SIZE = 500
+# adsb.fi answers one request a second from each address, for all programs there.
+BUSY_WAIT = 2.0
+# A failed download goes unmentioned while the last one is younger than this.
+GRACE_SECONDS = 90
 HEX = re.compile(r"^[0-9A-F]{6}$")
 PHOTO_HOST = re.compile(r"^https://([a-z0-9-]+\.)*airport-data\.com/")
 
@@ -164,10 +170,15 @@ class NinerCoordinator(DataUpdateCoordinator[Sky]):
             lon=round(lon, 2),
             dist=min(250, math.ceil((self.reach + 1) / 1.15078)),
         )
-        body = await self._fetch(url)
         try:
+            body = await self._fetch(url)
             planes, raw = read_all(body, lat, lon, self.reach)
-        except ValueError as error:
+        except (UpdateFailed, ValueError) as error:
+            if self.data and time.time() - self.data.stamp < GRACE_SECONDS:
+                _LOGGER.debug("Keeping the last positions: %s", error)
+                return self.data
+            if isinstance(error, UpdateFailed):
+                raise
             raise UpdateFailed(f"adsb.fi: {error}") from error
         stamp = body.get("now")
         if isinstance(stamp, (int, float)) and stamp > 0:
@@ -182,13 +193,17 @@ class NinerCoordinator(DataUpdateCoordinator[Sky]):
             sky.route = await self._route_text(focus)
         return sky
 
-    async def _fetch(self, url: str, params: dict[str, str] | None = None) -> Any:
+    async def _fetch(self, url: str) -> Any:
         try:
-            async with self._session.get(
-                url, params=params, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT
-            ) as reply:
-                reply.raise_for_status()
-                return await reply.json(content_type=None)
+            for attempt in range(2):
+                async with self._session.get(
+                    url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT
+                ) as reply:
+                    if reply.status != 429 or attempt:
+                        reply.raise_for_status()
+                        return await reply.json(content_type=None)
+                # Something else here asked in the same second. Step out of its way.
+                await asyncio.sleep(BUSY_WAIT + random.random())
         except (aiohttp.ClientError, TimeoutError, ValueError) as error:
             raise UpdateFailed(f"{url.split('/')[2]}: {error}") from error
 

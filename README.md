@@ -23,12 +23,13 @@ You need Home Assistant 2025.3 or later.
 1. Open **Settings > Marketplace**, choose **Add from link** and enter
    `https://github.com/FortranFour/channel-niner`, type **Integration**. On Home Assistant 2026.10 and
    earlier, do this in HACS under **Custom repositories**.
-2. Install it and restart Home Assistant.
-3. Go to **Settings > Devices & services > Add integration** and choose **Channel Niner**.
+2. Install it. On Home Assistant 2026.10 and earlier, restart Home Assistant now.
+3. Choose **Set up**, or go to **Settings > Devices & services > Add integration** and choose **Channel Niner**.
 4. Edit a dashboard, add a card and choose **Channel Niner**. If it is not listed, reload the browser or
    restart the app.
 
-By hand: copy `custom_components/channel_niner` into your `custom_components` folder and go on from step 2.
+By hand: copy `custom_components/channel_niner` into your `custom_components` folder, restart
+Home Assistant and go on from step 3.
 
 ## The card
 

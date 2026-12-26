@@ -2,10 +2,15 @@
 
 from datetime import timedelta
 import time
+from unittest.mock import patch
 
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
+)
+
+from pytest_homeassistant_custom_component.test_util.aiohttp import (
+    AiohttpClientMockResponse,
 )
 
 from homeassistant.config_entries import ConfigEntryState
@@ -100,20 +105,41 @@ async def test_card_hears_and_quickens(hass, aioclient_mock, hass_ws_client):
     assert coordinator.update_interval == timedelta(seconds=60)
 
 
-async def test_failure_is_told_and_recovered(hass, aioclient_mock, hass_ws_client):
+async def test_a_busy_service_is_asked_again(hass, aioclient_mock):
     entry = await start(hass, aioclient_mock, plane("abc123", 2))
+    aioclient_mock.clear_requests()
+    replies = [429, 200]
+
+    async def answer(method, url, data):
+        status = replies.pop(0)
+        return AiohttpClientMockResponse(method, url, status=status, json=body(plane("new", 1)))
+
+    aioclient_mock.get(FEED, side_effect=answer)
+    with patch("custom_components.channel_niner.coordinator.asyncio.sleep") as wait:
+        await entry.runtime_data.async_refresh()
+    assert wait.call_count == 1 and not replies
+    assert entry.runtime_data.data.planes[0].id == "new"
+
+
+async def test_failure_is_told_once_it_lasts(hass, aioclient_mock, hass_ws_client):
+    entry = await start(hass, aioclient_mock, plane("abc123", 2))
+    coordinator = entry.runtime_data
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})
     await client.receive_json()
     await client.receive_json()
     aioclient_mock.clear_requests()
-    aioclient_mock.get(FEED, status=429)
-    await entry.runtime_data.async_refresh()
+    aioclient_mock.get(FEED, status=503)
+    await coordinator.async_refresh()
+    sky = (await client.receive_json())["event"]
+    assert sky["ok"] and sky["aircraft"][0]["hex"] == "abc123"
+    coordinator.data.stamp -= 100
+    await coordinator.async_refresh()
     assert (await client.receive_json())["event"]["ok"] is False
     assert hass.states.get("sensor.channel_niner_summary").state == "unavailable"
     aioclient_mock.clear_requests()
     aioclient_mock.get(FEED, json=body())
-    await entry.runtime_data.async_refresh()
+    await coordinator.async_refresh()
     assert (await client.receive_json())["event"]["aircraft"] == []
 
 
