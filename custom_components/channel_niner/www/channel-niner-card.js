@@ -1118,7 +1118,7 @@
       const own = { rows: 'Ships in the list', resting: 'Ships at rest' };
       const help = { rows: 'Ships under way come first, then the nearest. The rest are faded on the map.',
         resting: 'Docked or at anchor. Large means 100 meters (330 feet) or longer.',
-        predict: 'Moves ships along their course between updates. Positions are often a minute or two old.' };
+        predict: 'Moves ships along their course between updates. Positions can be several minutes old.' };
       const names = ['title', 'rows', 'height', 'tile_url'];
       const [title, rows, height, tiles] = names.map((name) => form.schema.find((field) => field.name === name));
       const switches = form.schema.find((field) => field.type === 'grid').schema.filter((field) => field.name !== 'photos');
@@ -1165,7 +1165,7 @@
     _read(raw, home) {
       const moving = raw.speed > 0;
       return { id: raw.id, name: raw.name, lat: raw.lat, lon: raw.lon, kind: SHIPS[raw.kind] ? raw.kind : 'other',
-        still: !moving, speed: raw.speed, longest: 240, // Seconds; ships turn into harbors.
+        still: !moving, speed: raw.speed, longest: 480, // Seconds. Some places are heard from only every five minutes.
         track: moving ? raw.course ?? raw.heading : raw.heading ?? raw.course, turn: 0, climb: 0,
         seen: Math.max(0, Date.now() / 1000 - raw.heard), heard: raw.heard, length: raw.length, destination: raw.destination,
         flag: raw.flag, miles: raw.miles, bearing: raw.bearing };

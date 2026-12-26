@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Ships keep moving for up to 8 minutes after they were last heard, instead of 4. Some places are reported only every
+  5 minutes, and ships there stopped and started.
+- A new icon, with a ship.
+
 ## 0.2.0
 
 - Ships. A second card, **Channel Niner Ships**, shows the ships and boats near home on the same kind of map, with

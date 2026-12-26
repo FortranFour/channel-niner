@@ -102,6 +102,8 @@ with sync_playwright() as p:
     check("ship list", text(".row .main")[:2], ["Wind Sample", "5.0 knots"])
     check("ships are carried forward from when they were heard", page.evaluate("""()=>{const s=c._aircraft.find(a=>a.id==='1'),w=c._where(s,0);
       return Math.hypot((w.lat-s.lat)*69,(w.lon-s.lon)*52.4)/(14.2*1.15078/3600)}"""), lambda s: 55 < s < 70)
+    check("and for eight minutes, no longer", page.evaluate("""()=>[400,479,900].map(age=>{const s={...c._read({...sea().ships[0],heard:Date.now()/1000-age},c._home),since:0,error:[0,0]};
+      s.fixed=Date.now()-s.seen*1000;const w=c._where(s,0);return Math.round(Math.hypot((w.lat-s.lat)*69,(w.lon-s.lon)*52.4)/(14.2*1.15078/3600)/10)*10})"""), lambda s: abs(s[0] - 400) < 15 and abs(s[1] - 480) < 15 and abs(s[2] - 480) < 15)
     check("ship on course", page.evaluate(off, "1"), lambda d: d < 1.2)
     page.wait_for_timeout(3000)
     check("and stays so", page.evaluate(off, "6"), lambda d: d < 1.2)
