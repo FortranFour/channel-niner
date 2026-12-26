@@ -52,6 +52,8 @@ To zoom, pinch, use the wheel or the + and − buttons.
 
 ## The ship card
 
+![The ship card, with invented ships near New York](docs/ships.png)
+
 Switch on **Also look for ships** under **Settings > Devices & services > Channel Niner > Configure**, then add the
 **Channel Niner Ships** card. It shows ships and boats under way, and large ones at rest, with their type, size, speed
 and where they say they are bound. The settings are those of the other card, without `photos` and with one more:
@@ -106,7 +108,7 @@ actions:
 - **Airline names** are built in for about 45 airlines, mostly in North America. For others you see the
   registered owner or the type. Additions are welcome.
 - **Ships are heard by shore receivers**, so some coasts have gaps, and small boats need not say where they are.
-  Positions are often a minute or two old; the map shows where each ship should be by now.
+  Positions can be several minutes old; the map shows where each ship should be by now.
 - **What a ship says about itself is typed in by its crew.** Types, sizes and destinations can be wrong or out of date.
 
 ## Your privacy
