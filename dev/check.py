@@ -110,6 +110,13 @@ with sync_playwright() as p:
     page.evaluate("c._pick('1')")
     page.wait_for_timeout(300)
     check("ship details", " | ".join(text(".more > *")), lambda s: "Bound for New York" in s and "Flag: Bahamas" in s and "Heard 1 min ago" in s)
+    page.evaluate("()=>{window.photo={image:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',link:'https://commons.wikimedia.org/x',title:'Example Star at sea',photographer:'A. <b>N</b>',license:'CC0',year:'2020'};c._photos.clear();c._pick('1');c._pick('1')}")
+    page.wait_for_timeout(300)
+    check("ship photo and its credit", page.evaluate("[c.shadowRoot.querySelector('.photo img')?.alt,c.shadowRoot.querySelector('.photo div')?.textContent]"),
+          ["Example Star at sea", "Photo: A. <b>N</b> · 2020 · CC0 · Wikimedia Commons"])
+    page.evaluate("()=>{log.length=0;c._pick('5')}")
+    page.wait_for_timeout(100)
+    check("small boats are not looked up", page.evaluate("log.filter(x=>x.includes('photo')).length"), 0)
     check("credits are links or plain text", page.evaluate("[...c.shadowRoot.querySelectorAll('.credit a')].map(a=>a.textContent).join()+'|'+c.shadowRoot.querySelectorAll('.credit b').length"), "Open Waters AIS,AISHub|0")
     check("ships at rest asked for", page.evaluate("asked.resting"), "large")
     page.evaluate("c.setConfig({resting:'none'})")
@@ -119,7 +126,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(100)
     check("an empty sea", text(".empty"), ["No ships under way within 12 mi. 9 at rest, not shown."])
     check("ship editor", page.evaluate("""()=>{const F=customElements.get('channel-niner-ships-card').getConfigForm(),n=F.schema.flatMap(f=>f.schema??[f]).map(f=>f.name);
-      return [n.join(),n.every(x=>F.computeLabel({name:x}))]}"""), ["title,rows,resting,height,summary,labels,predict,tile_url", True])
+      return [n.join(),n.every(x=>F.computeLabel({name:x}))]}"""), ["title,rows,resting,height,summary,labels,photos,predict,tile_url", True])
     page.evaluate("()=>{window.refuse='ships_off';make({},false,'channel-niner-ships-card')}")
     page.wait_for_timeout(1200)
     check("explains when ships are off", text(".notice"), lambda t: "Also look for ships" in t[0])

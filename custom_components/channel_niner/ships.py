@@ -13,6 +13,7 @@ import re
 from typing import Any
 
 from .flights import COMPASS, KM_PER_MILE, miles_between, number, text
+from .ship_photos import valid_imo
 
 # Slower than this is at rest: ships at anchor swing, and receivers wander.
 UNDER_WAY_KNOTS = 1.0
@@ -89,6 +90,7 @@ class Ship:
     length: float | None  # Meters.
     destination: str
     flag: str
+    imo: int | None  # Larger ships only. Stays with a ship for life.
     heard: float  # Unix time.
     miles: float
     bearing: float
@@ -228,6 +230,7 @@ def read_ship(
         length=length,
         destination=destination(facts.get("destination")),
         flag=flag,
+        imo=valid_imo(facts.get("imo")),
         heard=min(heard_at, now),
         miles=miles,
         bearing=_bearing(lat, lon, at_lat, at_lon),

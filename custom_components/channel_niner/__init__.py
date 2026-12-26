@@ -44,6 +44,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, ws_subscribe_ships)
     websocket_api.async_register_command(hass, ws_route)
     websocket_api.async_register_command(hass, ws_photo)
+    websocket_api.async_register_command(hass, ws_ship_photo)
     return True
 
 
@@ -188,6 +189,27 @@ async def ws_photo(
         return
     try:
         photo = await coordinator.async_photo(msg["hex"], msg["registration"])
+    except UpdateFailed as error:
+        connection.send_error(msg["id"], "unavailable", str(error))
+        return
+    connection.send_result(msg["id"], {"photo": photo})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/ship_photo",
+        vol.Required("ship"): vol.All(str, vol.Length(max=12)),
+    }
+)
+@websocket_api.async_response
+async def ws_ship_photo(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """A photograph of one ship."""
+    if (running := _running(hass, connection, msg)) is None:
+        return
+    try:
+        photo = await running.sea.async_photo(msg["ship"]) if running.sea else None
     except UpdateFailed as error:
         connection.send_error(msg["id"], "unavailable", str(error))
         return

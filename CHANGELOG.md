@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Photographs of ships you tap, from Wikimedia Commons, with the photographer, year and license. One is shown only if
+  both the ship's number and its name agree, so renamed ships and small boats go without.
+
 ## 0.2.1
 
 - Ships keep moving for up to 8 minutes after they were last heard, instead of 4. Some places are reported only every

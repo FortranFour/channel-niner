@@ -43,7 +43,7 @@ rows: 5          # aircraft in the list; the others are faded on the map
 height: 340      # of the map, in pixels
 summary: true    # the summary above the map
 labels: true     # names on the map
-photos: true     # a photograph of the aircraft you tap
+photos: true     # a photograph of what you tap
 predict: true    # smooth motion between updates
 tile_url: ""     # another map source, such as https://tile.openstreetmap.org/{z}/{x}/{y}.png
 ```
@@ -56,7 +56,8 @@ To zoom, pinch, use the wheel or the + and − buttons.
 
 Switch on **Also look for ships** under **Settings > Devices & services > Channel Niner > Configure**, then add the
 **Channel Niner Ships** card. It shows ships and boats under way, and large ones at rest, with their type, size, speed
-and where they say they are bound. The settings are those of the other card, without `photos` and with one more:
+and where they say they are bound. Tap a ship for
+details and, for many larger ships, a photograph. The settings are those of the other card and one more:
 
 ```yaml
 type: custom:channel-niner-ships-card
@@ -110,6 +111,8 @@ actions:
 - **Ships are heard by shore receivers**, so some coasts have gaps, and small boats need not say where they are.
   Positions can be several minutes old; the map shows where each ship should be by now.
 - **What a ship says about itself is typed in by its crew.** Types, sizes and destinations can be wrong or out of date.
+- **Ship photographs** are looked up by IMO number, which small boats do not have, and shown only if the name agrees too.
+  They can be old; the year is given.
 
 ## Your privacy
 
@@ -119,6 +122,7 @@ actions:
 | [Open Waters](https://openwaters.io/ais/) | The area around your place, from the same rounded middle | At every ship update, if ships are on |
 | [adsb.lol](https://www.adsb.lol) | Flight numbers | For the flight in the summary and those you tap |
 | [airport-data.com](https://airport-data.com) | An aircraft's address and registration | When you tap an aircraft |
+| [Wikimedia](https://commons.wikimedia.org) | A ship's IMO number, then the picture itself | When you tap a ship |
 | [OpenFreeMap](https://openfreemap.org) | Which part of the map you look at | When a map is shown |
 
 Photographs and maps are loaded by your browser, the rest by Home Assistant. If OpenFreeMap cannot be reached the
@@ -133,7 +137,8 @@ This card shows data that others give away. Please read their terms.
 - Routes: [adsb.lol](https://www.adsb.lol) and the Virtual Radar Server standing data, under the ODbL.
 - Ships: [Open Waters AIS](https://openwaters.io/ais/), free for **non-commercial use**, and the networks it names,
   such as [AISHub](https://www.aishub.net). They are credited on the card.
-- Photographs: [airport-data.com](https://airport-data.com), © their photographers.
+- Photographs of aircraft: [airport-data.com](https://airport-data.com), © their photographers.
+- Photographs of ships: [Wikimedia Commons](https://commons.wikimedia.org), each under the license named below it.
 - Maps: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://www.openmaptiles.org/), data from
   [OpenStreetMap](https://www.openstreetmap.org/copyright).
 - Drawn with Leaflet, MapLibre GL and maplibre-gl-leaflet; their

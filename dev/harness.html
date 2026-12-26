@@ -19,7 +19,7 @@ window.planes = () => [
 window.sky = (more = {}) => ({ ok: true, aircraft: planes(), stamp: Date.now() / 1000, center: [LAT, LON], range: 10, near: 5, metric: false,
   headline: 'Low-altitude flight nearby', details: 'Flight N172CN (C172) is 2.4 mi away at 1,100 ft, heading northeast at 110 mph; 3 aircraft within 5 mi.', low: true, route: null, ...more });
 const S = (id, name, kind, east, north, speed, course, length, more = {}) => ({ id, name, kind, lat: LAT + north / 69, lon: LON + east / 52.4, speed, course,
-  heading: course, length, destination: '', flag: 'US', heard: Date.now() / 1000 - 60, miles: Math.hypot(east, north), bearing: (Math.atan2(east, north) * 180 / Math.PI + 360) % 360, ...more });
+  heading: course, length, destination: '', flag: 'US', imo: length > 100 ? 1234567 : null, heard: Date.now() / 1000 - 60, miles: Math.hypot(east, north), bearing: (Math.atan2(east, north) * 180 / Math.PI + 360) % 360, ...more });
 window.sea = (more = {}) => ({ ok: true, stamp: Date.now() / 1000, center: [LAT, LON], range: 12, near: 5, metric: false, at_rest: 9, credits: [{ name: 'Open Waters AIS', url: 'https://openwaters.io/ais/' }, { name: 'AISHub', url: 'https://www.aishub.net' }, { name: '<b>plain</b>', url: 'javascript:1' }],
   headline: 'Cruise ship passing', details: 'Example Star, a cruise ship, 965 ft long, is 6.4 mi south, heading northwest at 14 knots, bound for New York.',
   ships: [S('1', 'Example Star', 'cruise', 1, -6.3, 14.2, 315, 294, { destination: 'New York', flag: 'BS' }), S('2', 'Sample Trader', 'cargo', -6, -8, 11, 60, 300, { flag: 'LR' }), S('3', 'Test Spirit', 'tanker', 7, -7.5, 9.5, 270, 183),

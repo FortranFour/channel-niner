@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "channel_niner"
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 
 CONF_ZONE = "zone"
 CONF_RANGE = "range"

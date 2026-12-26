@@ -989,6 +989,14 @@
       return item.altitude.toLocaleString(this._hass.locale?.language) + ' ft' + arrow;
     }
 
+    _photoRequest(item) {
+      return /^[0-9a-f]{6}$/i.test(item.id) && { type: 'channel_niner/photo', hex: item.id, registration: item.registration };
+    }
+
+    _photoCredit(found) { return '© ' + (text(found.photographer) || 'Photographer not named'); }
+
+    get _photoSite() { return 'airport-data.com'; }
+
     _lookUp(item) {
       this._lookUpRoute(item.flight);
       this._lookUpPhoto(item);
@@ -1033,12 +1041,13 @@
     }
 
     // The same picture stays in place while the list around it is redrawn. It is
-    // loaded from airport-data.com by the browser and not stored.
+    // loaded by the browser from the site named below it, and not stored.
     async _lookUpPhoto(item) {
-      if (!this._config.photos || !/^[0-9a-f]{6}$/i.test(item.id) || this._photos.has(item.id)) return;
+      const request = this._config.photos && this._photoRequest(item);
+      if (!request || this._photos.has(item.id)) return;
       this._photos.set(item.id, null);
       try {
-        const { photo: found } = await this._hass.callWS({ type: 'channel_niner/photo', hex: item.id, registration: item.registration });
+        const { photo: found } = await this._hass.callWS(request);
         if (!found) return;
         const frame = element('div', 'photo');
         const page = () => {
@@ -1049,15 +1058,16 @@
           return link;
         };
         const picture = element('img');
-        picture.alt = 'Photograph of ' + (item.registration || item.name);
+        picture.alt = text(found.title) || 'Photograph of ' + (item.registration || item.name);
+        picture.title = text(found.title);
         picture.referrerPolicy = 'no-referrer';
         picture.onerror = () => { this._photos.set(item.id, null); frame.remove(); };
         picture.src = found.image;
         const over = page();
         over.append(picture);
-        const credit = element('div', '', '© ' + (text(found.photographer) || 'Photographer not named') + ' · ');
+        const credit = element('div', '', this._photoCredit(found) + ' · ');
         const site = page();
-        site.textContent = 'airport-data.com';
+        site.textContent = this._photoSite;
         credit.append(site);
         frame.append(over, credit);
         this._photos.set(item.id, frame);
@@ -1118,10 +1128,11 @@
       const own = { rows: 'Ships in the list', resting: 'Ships at rest' };
       const help = { rows: 'Ships under way come first, then the nearest. The rest are faded on the map.',
         resting: 'Docked or at anchor. Large means 100 meters (330 feet) or longer.',
+        photos: 'Shown for a ship you tap, from Wikimedia Commons. Few small boats have one.',
         predict: 'Moves ships along their course between updates. Positions can be several minutes old.' };
       const names = ['title', 'rows', 'height', 'tile_url'];
       const [title, rows, height, tiles] = names.map((name) => form.schema.find((field) => field.name === name));
-      const switches = form.schema.find((field) => field.type === 'grid').schema.filter((field) => field.name !== 'photos');
+      const switches = form.schema.find((field) => field.type === 'grid').schema;
       return {
         schema: [title, rows, { name: 'resting', default: 'large', selector: { select: { mode: 'dropdown', options: [
           { value: 'large', label: 'Show large ships' }, { value: 'all', label: 'Show all' }, { value: 'none', label: 'Hide' }] } } },
@@ -1168,7 +1179,7 @@
         still: !moving, speed: raw.speed, longest: 480, // Seconds. Some places are heard from only every five minutes.
         track: moving ? raw.course ?? raw.heading : raw.heading ?? raw.course, turn: 0, climb: 0,
         seen: Math.max(0, Date.now() / 1000 - raw.heard), heard: raw.heard, length: raw.length, destination: raw.destination,
-        flag: raw.flag, miles: raw.miles, bearing: raw.bearing };
+        flag: raw.flag, imo: raw.imo, miles: raw.miles, bearing: raw.bearing };
     }
 
     _accept(list, time) { super._accept(list, time, time); }
@@ -1195,7 +1206,16 @@
 
     _measure(item) { return item.still ? 'At rest' : item.speed.toFixed(item.speed < 10 ? 1 : 0) + ' knots'; }
 
-    _lookUp() {}
+    _photoRequest(item) { return item.imo && { type: 'channel_niner/ship_photo', ship: item.id }; }
+
+    // The year is worth knowing: ships are repainted.
+    _photoCredit(found) {
+      return ['Photo: ' + (text(found.photographer) || 'not named'), text(found.year), text(found.license)].filter(Boolean).join(' · ');
+    }
+
+    get _photoSite() { return 'Wikimedia Commons'; }
+
+    _lookUp(item) { this._lookUpPhoto(item); }
 
     _details(item) {
       const box = element('div', 'more');
@@ -1215,6 +1235,8 @@
       link.target = '_blank';
       link.rel = 'noreferrer';
       box.append(link);
+      const photo = this._photos.get(item.id);
+      if (photo) box.append(photo);
       return box;
     }
   }

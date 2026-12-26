@@ -57,6 +57,18 @@ from .flights import (
     summarize,
     text,
 )
+from .ship_photos import (
+    COMMONS,
+    WIKIDATA,
+    ask_file,
+    ask_files,
+    ask_main_image,
+    ask_ship,
+    pick_photo,
+    read_main_image,
+    read_photo,
+    read_ship_category,
+)
 from .ships import (
     SeaSummary,
     Ship,
@@ -190,11 +202,14 @@ class WatchedCoordinator[DataT: (Sky, Sea)](DataUpdateCoordinator[DataT]):
         state = self.hass.states.get(self.zone)
         return state.name if state else "home"
 
-    async def _fetch(self, url: str) -> Any:
+    async def _fetch(self, url: str, params: dict[str, str] | None = None) -> Any:
         try:
             for attempt in range(2):
                 async with self._session.get(
-                    url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT
+                    url,
+                    params=params,
+                    headers={"User-Agent": USER_AGENT},
+                    timeout=TIMEOUT,
                 ) as reply:
                     if reply.status != 429 or attempt:
                         reply.raise_for_status()
@@ -203,6 +218,13 @@ class WatchedCoordinator[DataT: (Sky, Sea)](DataUpdateCoordinator[DataT]):
                 await asyncio.sleep(BUSY_WAIT + random.random())
         except (aiohttp.ClientError, TimeoutError, ValueError) as error:
             raise UpdateFailed(f"{url.split('/')[2]}: {error}") from error
+    @staticmethod
+    def _keep(store: dict[str, tuple[float, Any]], key: str, value: Any) -> None:
+        store.pop(key, None)
+        while len(store) >= CACHE_SIZE:
+            store.pop(next(iter(store)))
+        store[key] = (time.time(), value)
+
 
 class NinerCoordinator(WatchedCoordinator[Sky]):
     """Aircraft."""
@@ -330,13 +352,6 @@ class NinerCoordinator(WatchedCoordinator[Sky]):
         self._keep(self._photos, code, photo)
         return photo
 
-    @staticmethod
-    def _keep(store: dict[str, tuple[float, Any]], key: str, value: Any) -> None:
-        store.pop(key, None)
-        while len(store) >= CACHE_SIZE:
-            store.pop(next(iter(store)))
-        store[key] = (time.time(), value)
-
     # ----------------------------------------------------------- the card
 
     @callback
@@ -377,6 +392,7 @@ class SeaCoordinator(WatchedCoordinator[Sea]):
             options.get(CONF_SHIP_NEAR, DEFAULT_SHIP_NEAR_MILES * scale) / scale,
             self.reach,
         )
+        self._photos: dict[str, tuple[float, dict[str, str] | None]] = {}
 
     async def _async_update_data(self) -> Sea:
         lat, lon = self.place
@@ -407,6 +423,29 @@ class SeaCoordinator(WatchedCoordinator[Sea]):
             now,
             summarize_ships(ships, self.near, metric=self.metric, place=self.place_name),
         )
+
+    async def async_photo(self, ship_id: str) -> dict[str, str] | None:
+        """A photograph of a ship now listed, if Commons has one that is surely of it."""
+        ship = next((s for s in self.data.ships if s.id == ship_id), None) if self.data else None
+        if ship is None or ship.imo is None:
+            return None
+        key = f"{ship.imo} {ship.name}"
+        kept = self._photos.get(key)
+        if kept and time.time() - kept[0] < PHOTO_KEPT:
+            return kept[1]
+        photo = None
+        if found := read_ship_category(
+            await self._fetch(COMMONS, ask_ship(ship.imo)), ship.name
+        ):
+            category, item = found
+            if item and (
+                main := read_main_image(await self._fetch(WIKIDATA, ask_main_image(item)))
+            ):
+                photo = read_photo(await self._fetch(COMMONS, ask_file(main)))
+            if photo is None:
+                photo = pick_photo(await self._fetch(COMMONS, ask_files(category)), ship.name)
+        self._keep(self._photos, key, photo)
+        return photo
 
     @callback
     def card_data(self, resting: str) -> dict[str, Any]:

@@ -261,3 +261,41 @@ async def test_aircraft_go_on_without_ships(hass, aioclient_mock):
 
     told = await async_get_config_entry_diagnostics(hass, entry)
     assert told["ships"] == {"last_update_success": False, "count": 0, "under_way": 0}
+
+
+async def test_ship_photos(hass, aioclient_mock, hass_ws_client):
+    water = seaside((1, 9), (2, 0))
+    water["features"][0]["properties"]["imo"] = 9074729
+    aioclient_mock.get(SHIPS, json=water)
+    await start(hass, aioclient_mock, options={"ships": True})
+    client = await hass_ws_client(hass)
+
+    async def ask(ship):
+        await client.send_json_auto_id({"type": f"{DOMAIN}/ship_photo", "ship": ship})
+        return (await client.receive_json())["result"]["photo"]
+
+    before = aioclient_mock.call_count
+    assert await ask("2") is None and await ask("404") is None
+    assert aioclient_mock.call_count == before  # No number, or not on the map.
+
+    shown = {"mime": "image/jpeg", "width": 9, "height": 5, "thumburl": "https://upload.wikimedia.org/a.jpg",
+             "descriptionurl": "https://commons.wikimedia.org/wiki/File:Ship_1.jpg", "extmetadata": {}}
+
+    async def commons(method, url, data):
+        asked = url.query
+        if asked.get("gcmtype") == "subcat":
+            assert asked["gcmtitle"] == "Category:IMO 9074729"
+            pages = [{"title": "Category:Ship 1 (ship, 2000)", "pageprops": {"wikibase_item": "Q1"}}]
+        else:
+            assert asked["titles"] == "File:Ship 1.jpg"
+            pages = [{"title": "File:Ship 1.jpg", "imageinfo": [shown]}]
+        return AiohttpClientMockResponse(method, url, json={"query": {"pages": pages}})
+
+    aioclient_mock.get(re.compile(r"https://commons\.wikimedia\.org/.*"), side_effect=commons)
+    aioclient_mock.get(re.compile(r"https://www\.wikidata\.org/.*"), json={
+        "claims": {"P18": [{"mainsnak": {"datavalue": {"value": "Ship 1.jpg"}}}]}})
+    photo = await ask("1")
+    assert photo["image"] == "https://upload.wikimedia.org/a.jpg" and photo["title"] == "Ship 1"
+    before = aioclient_mock.call_count
+    assert await ask("1") == photo
+    assert aioclient_mock.call_count == before
