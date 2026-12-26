@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>Channel Niner harness</title>
+<!-- A stand-in for Home Assistant, driven by dev/check.py. All flights are invented. -->
+<body style="margin:0;font-family:Roboto,sans-serif;background:#f0f0f0">
+<div id="page" style="padding:12px;width:396px;box-sizing:border-box"></div>
+<script>
+customElements.define('ha-card', class extends HTMLElement { connectedCallback() { this.style.cssText = 'display:block;border-radius:12px;background:var(--card-background-color,#fff)'; } });
+const LAT = 40.6413, LON = -73.7781; // Kennedy airport, New York.
+const P = (hex, flight, r, t, category, east, north, alt, track, gs, more = {}) => ({ hex, flight, r, t, category,
+  lat: LAT + north / 69, lon: LON + east / 52.4, alt_baro: alt, track, gs, seen_pos: 0.5, baro_rate: 0, ...more });
+window.planes = () => [
+  P('a00001', 'UAL9012', 'N00001', 'B789', 'A5', -3.2, 4.4, 5600, 214, 260, { baro_rate: -900 }),
+  P('a00002', 'N172CN', 'N172CN', 'C172', 'A1', 2.1, 1.2, 1100, 40, 96),
+  P('a00003', '', 'N407CN', 'B407', 'A7', -1.4, -2.2, 700, 300, 110),
+  P('a00004', 'JBU9044', 'N00004', 'A21N', 'A3', 6.6, -3.1, 9200, 110, 330, { baro_rate: 1800 }),
+  P('a00005', 'NITE51', '', 'V22', 'A7', 5.1, 6.4, 2300, 250, 210),
+  P('a00006', 'N650CN', 'N650CN', 'GLF6', 'A3', -7.2, -5.4, 12400, 75, 380),
+  P('a00007', 'N350CN', 'N350CN', 'B350', 'A2', -7.0, 1.4, 4300, 160, 230),
+];
+window.sky = (more = {}) => ({ ok: true, aircraft: planes(), stamp: Date.now() / 1000, center: [LAT, LON], range: 10, near: 5, metric: false,
+  headline: 'Low-altitude flight nearby', details: 'Flight N172CN (C172) is 2.4 mi away at 1,100 ft, heading northeast at 110 mph; 3 aircraft within 5 mi.', low: true, route: null, ...more });
+window.log = []; window.subs = new Map(); let id = 0;
+window.connection = { subscribeMessage: async (cb, msg) => { log.push(msg.type); if (window.refuse) throw { code: 'not_ready' }; const n = ++id; subs.set(n, cb); setTimeout(() => cb(sky(window.extra)), 20); return () => { subs.delete(n); log.push('stop'); }; } };
+const CITY = { JFK: ['New York', 40.64, -73.78], LAX: ['Los Angeles', 33.94, -118.4], MCO: ['Orlando', 28.43, -81.31] };
+window.hass = (dark = false) => ({ connection, themes: { darkMode: dark }, locale: { language: 'en', time_format: 'language' }, config: { latitude: LAT, longitude: LON }, states: {},
+  callWS: async (msg) => { log.push(msg.type + ' ' + (msg.callsign || msg.hex)); if (msg.type.endsWith('/route')) return { stops: ({ UAL9012: ['LAX', 'JFK'], JBU9044: ['JFK', 'MCO'] }[msg.callsign] || []).map((c) => ({ code: c, city: CITY[c][0], lat: CITY[c][1], lon: CITY[c][2] })) }; return { photo: window.photo || null }; } });
+window.push = (more) => subs.forEach((cb) => cb(sky(more)));
+window.make = (config = {}, dark = false) => { const c = document.createElement('channel-niner-card'); c.setConfig(config); c.hass = hass(dark); page.replaceChildren(c); window.c = c; };
+</script>
+<script type="module" src="../custom_components/channel_niner/www/channel-niner-card.js?v=dev"></script>

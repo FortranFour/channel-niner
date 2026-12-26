@@ -1,0 +1,52 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Watch the sky",
+        "description": "Channel Niner looks for aircraft around a place. Its position, rounded to about a kilometer, is sent to adsb.fi to find them.",
+        "data": {
+          "zone": "Around",
+          "range": "Show aircraft within",
+          "near": "Count as nearby within"
+        },
+        "data_description": {
+          "range": "The area of the map.",
+          "near": "The dashed ring on the map, and what the summary counts."
+        }
+      }
+    },
+    "error": {
+      "near_beyond_range": "This cannot be farther than the area of the map."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Channel Niner",
+        "data": {
+          "zone": "Around",
+          "range": "Show aircraft within",
+          "near": "Count as nearby within",
+          "watched_seconds": "Update while a card is on screen every",
+          "background_seconds": "Update otherwise every"
+        },
+        "data_description": {
+          "range": "The area of the map.",
+          "near": "The dashed ring on the map, and what the summary counts.",
+          "watched_seconds": "Aircraft are moved smoothly in between, so more often is rarely worth it.",
+          "background_seconds": "For the sensors. adsb.fi is free and run by volunteers."
+        }
+      }
+    },
+    "error": {
+      "near_beyond_range": "This cannot be farther than the area of the map."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "summary": { "name": "Summary" },
+      "nearby": { "name": "Nearby aircraft", "unit_of_measurement": "aircraft" },
+      "closest": { "name": "Closest aircraft" }
+    }
+  }
+}

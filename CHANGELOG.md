@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.1.0
+
+First release.
+
+- A live map and list of the aircraft flying nearby, with smooth motion between updates.
+- Nine kinds of aircraft, each with its own icon.
+- Routes, checked against what the aircraft is doing, and estimated arrival times.
+- Photographs of the aircraft you tap.
+- Sensors for a summary of the sky, the number of aircraft nearby and the closest one.
+- Setup and options in the user interface. Miles or kilometers, following Home Assistant.

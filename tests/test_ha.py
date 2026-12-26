@@ -1,0 +1,174 @@
+"""Channel Niner running inside Home Assistant."""
+
+from datetime import timedelta
+import time
+
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
+
+from conftest import LAT, LON, plane
+
+DOMAIN = "channel_niner"
+FEED = f"https://opendata.adsb.fi/api/v3/lat/{LAT}/lon/{LON}/dist/10"
+ROUTE = "https://vrs-standing-data.adsb.lol/routes/UA/UAL12.json"
+PHOTO = "https://airport-data.com/api/ac_thumb.json"
+OPTIONS = {"zone": "zone.home", "range": 10, "near": 5}
+
+
+def body(*planes):
+    return {"ac": list(planes), "now": time.time() * 1000}
+
+
+async def start(hass, aioclient_mock, *planes, options=None):
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    # Off the rounded position on purpose: only the rounded one may be sent.
+    hass.config.latitude, hass.config.longitude = LAT + 0.0031, LON - 0.0042
+    aioclient_mock.get(FEED, json=body(*planes))
+    entry = MockConfigEntry(domain=DOMAIN, options={**OPTIONS, **(options or {})})
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_setup_form(hass, aioclient_mock):
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    aioclient_mock.get(FEED, json=body())
+    hass.config.latitude, hass.config.longitude = LAT, LON
+    form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert form["type"] == "form"
+    wrong = await hass.config_entries.flow.async_configure(
+        form["flow_id"], {"zone": "zone.home", "range": 5, "near": 9})
+    assert wrong["errors"] == {"near": "near_beyond_range"}
+    made = await hass.config_entries.flow.async_configure(form["flow_id"], OPTIONS)
+    assert made["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.channel_niner_summary").state == "Quiet skies near home"
+    again = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert again["reason"] == "single_instance_allowed"
+
+
+async def test_sensors_and_privacy(hass, aioclient_mock):
+    aioclient_mock.get(ROUTE, status=404)
+    entry = await start(hass, aioclient_mock, plane("abc123", 2, flight="UAL12", t="B738"), plane("d", 8))
+    assert entry.state is ConfigEntryState.LOADED
+    summary = hass.states.get("sensor.channel_niner_summary")
+    assert summary.state == "One flight nearby"
+    assert summary.attributes["callsign"] == "UAL12"
+    assert summary.attributes["route"] is None
+    assert hass.states.get("sensor.channel_niner_nearby_aircraft").state == "1"
+    assert float(hass.states.get("sensor.channel_niner_closest_aircraft").state) < 2.5
+    sent = " ".join(str(call[1]) for call in aioclient_mock.mock_calls)
+    assert "40.0031" not in sent and "100.0042" not in sent
+
+
+async def test_card_hears_and_quickens(hass, aioclient_mock, hass_ws_client):
+    entry = await start(hass, aioclient_mock, plane("abc123", 2, secret="x"))
+    coordinator = entry.runtime_data
+    assert coordinator.update_interval == timedelta(seconds=60)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})
+    first = await client.receive_json()
+    assert first["success"]
+    sky = (await client.receive_json())["event"]
+    assert sky["ok"] and sky["aircraft"][0]["hex"] == "abc123" and "secret" not in sky["aircraft"][0]
+    assert sky["range"] == 10 and sky["near"] == 5 and sky["metric"] is False
+    assert coordinator.update_interval == timedelta(seconds=20)
+
+    other = await hass_ws_client(hass)
+    await other.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})
+    await other.receive_json()
+    await other.receive_json()
+    before = aioclient_mock.call_count
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=22))
+    await hass.async_block_till_done()
+    assert aioclient_mock.call_count == before + 1  # One download for both.
+    assert (await client.receive_json())["event"]["ok"]
+
+    await client.send_json_auto_id({"type": "unsubscribe_events", "subscription": first["id"]})
+    await client.receive_json()
+    assert coordinator.update_interval == timedelta(seconds=20)
+    await other.close()
+    await hass.async_block_till_done()
+    assert coordinator.update_interval == timedelta(seconds=60)
+
+
+async def test_failure_is_told_and_recovered(hass, aioclient_mock, hass_ws_client):
+    entry = await start(hass, aioclient_mock, plane("abc123", 2))
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})
+    await client.receive_json()
+    await client.receive_json()
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(FEED, status=429)
+    await entry.runtime_data.async_refresh()
+    assert (await client.receive_json())["event"]["ok"] is False
+    assert hass.states.get("sensor.channel_niner_summary").state == "unavailable"
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(FEED, json=body())
+    await entry.runtime_data.async_refresh()
+    assert (await client.receive_json())["event"]["aircraft"] == []
+
+
+async def test_routes_and_photos(hass, aioclient_mock, hass_ws_client):
+    await start(hass, aioclient_mock)
+    aioclient_mock.get(ROUTE, json={"_airports": [
+        {"iata": "DEN", "location": "Denver", "lat": 39.86, "lon": -104.67},
+        {"iata": "ORD", "location": "Chicago", "lat": 41.98, "lon": -87.9}]})
+    client = await hass_ws_client(hass)
+
+    async def ask(kind, **what):
+        await client.send_json_auto_id({"type": f"{DOMAIN}/{kind}", **what})
+        return (await client.receive_json())["result"]
+
+    assert [s["code"] for s in (await ask("route", callsign="UAL12"))["stops"]] == ["DEN", "ORD"]
+    before = aioclient_mock.call_count
+    await ask("route", callsign="ual12 ")
+    assert (await ask("route", callsign="../../x"))["stops"] == []
+    assert (await ask("photo", hex="~12345"))["photo"] is None
+    assert aioclient_mock.call_count == before
+
+    good = {"image": "https://airport-data.com/a.jpg", "link": "https://airport-data.com/p/1", "photographer": "A"}
+    aioclient_mock.get(PHOTO, json={"status": 200, "data": [good]})
+    assert (await ask("photo", hex="abc123", registration="N1"))["photo"] == good
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(PHOTO, json={"data": [{**good, "image": "https://evil.example/airport-data.com/a.jpg"}]})
+    assert (await ask("photo", hex="abc124"))["photo"] is None
+
+
+async def test_card_without_setup(hass, hass_ws_client):
+    assert await async_setup_component(hass, DOMAIN, {})
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})
+    assert (await client.receive_json())["error"]["code"] == "not_ready"
+
+
+async def test_options_reload_metric_and_unload(hass, aioclient_mock, hass_client):
+    entry = await start(hass, aioclient_mock)
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    done = await hass.config_entries.options.async_configure(
+        flow["flow_id"], {**OPTIONS, "watched_seconds": 30, "background_seconds": 120})
+    assert done["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert entry.runtime_data.update_interval == timedelta(seconds=120)
+    http = await hass_client()
+    card = await http.get("/channel_niner_static/channel-niner-card.js")
+    assert card.status == 200 and "channel-niner-card" in await card.text()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_diagnostics_hide_the_place(hass, aioclient_mock):
+    from custom_components.channel_niner.diagnostics import async_get_config_entry_diagnostics
+
+    entry = await start(hass, aioclient_mock, plane("a", 1, t="C172"))
+    told = str(await async_get_config_entry_diagnostics(hass, entry))
+    assert "C172" in told and "40.0" not in told and "zone" not in told

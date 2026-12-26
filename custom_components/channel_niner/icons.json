@@ -1,0 +1,9 @@
+{
+  "entity": {
+    "sensor": {
+      "summary": { "default": "mdi:radar" },
+      "nearby": { "default": "mdi:airplane" },
+      "closest": { "default": "mdi:airplane-marker" }
+    }
+  }
+}

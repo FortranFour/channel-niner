@@ -1,0 +1,24 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check that the tag matches the version
+        run: |
+          test "v$(jq -r .version custom_components/channel_niner/manifest.json)" = "$GITHUB_REF_NAME"
+          grep -q "^VERSION = \"${GITHUB_REF_NAME#v}\"" custom_components/channel_niner/const.py
+      - name: Publish, with this version's part of the changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="## ${GITHUB_REF_NAME#v}" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --title "Channel Niner ${GITHUB_REF_NAME#v}" --notes-file notes.md
