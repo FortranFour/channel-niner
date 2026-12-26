@@ -20,7 +20,14 @@ from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import NinerConfigEntry, NinerCoordinator, Sky
+from .coordinator import (
+    NinerConfigEntry,
+    NinerCoordinator,
+    Sea,
+    SeaCoordinator,
+    Sky,
+)
+from .ships import NAMES
 
 PARALLEL_UPDATES = 0
 
@@ -29,7 +36,7 @@ PARALLEL_UPDATES = 0
 class NinerSensorDescription(SensorEntityDescription):
     """A sensor and how to read it from the sky."""
 
-    value: Callable[[Sky], StateType]
+    value: Callable[[Any], StateType]
 
 
 SENSORS = (
@@ -55,27 +62,55 @@ SENSORS = (
 )
 
 
+def _closest_ship(sea: Sea) -> float | None:
+    return next((round(ship.miles, 2) for ship in sea.ships if ship.under_way), None)
+
+
+SHIP_SENSORS = (
+    NinerSensorDescription(
+        key="ship_summary",
+        translation_key="ship_summary",
+        value=lambda sea: sea.summary.headline if sea.summary else None,
+    ),
+    NinerSensorDescription(
+        key="ships_nearby",
+        translation_key="ships_nearby",
+        state_class=SensorStateClass.MEASUREMENT,
+        value=lambda sea: sea.summary.near if sea.summary else None,
+    ),
+    NinerSensorDescription(
+        key="closest_ship",
+        translation_key="closest_ship",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.MILES,
+        suggested_display_precision=1,
+        value=_closest_ship,
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: NinerConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the sensors."""
-    async_add_entities(NinerSensor(entry.runtime_data, item) for item in SENSORS)
+    running = entry.runtime_data
+    async_add_entities(SkySensor(running.sky, item) for item in SENSORS)
+    if running.sea:
+        async_add_entities(SeaSensor(running.sea, item) for item in SHIP_SENSORS)
 
 
-class NinerSensor(CoordinatorEntity[NinerCoordinator], SensorEntity):
-    """One fact about the sky."""
+class NinerSensor[CoordinatorT: (NinerCoordinator, SeaCoordinator)](
+    CoordinatorEntity[CoordinatorT], SensorEntity
+):
+    """One fact about what is near."""
 
     _attr_has_entity_name = True
-    _attr_attribution = "Positions: adsb.fi. Routes: adsb.lol."
-    _unrecorded_attributes = frozenset(
-        {"details", "callsign", "registration", "aircraft_type", "altitude", "route", "low"}
-    )
     entity_description: NinerSensorDescription
 
     def __init__(
-        self, coordinator: NinerCoordinator, description: NinerSensorDescription
+        self, coordinator: CoordinatorT, description: NinerSensorDescription
     ) -> None:
         """Tie the sensor to the shared download."""
         super().__init__(coordinator)
@@ -92,12 +127,22 @@ class NinerSensor(CoordinatorEntity[NinerCoordinator], SensorEntity):
     @property
     def native_value(self) -> StateType:
         """The value after the last download."""
-        return self.entity_description.value(self.coordinator.data)
+        data = self.coordinator.data
+        return self.entity_description.value(data) if data else None
+
+
+class SkySensor(NinerSensor[NinerCoordinator]):
+    """One fact about the sky."""
+
+    _attr_attribution = "Positions: adsb.fi. Routes: adsb.lol."
+    _unrecorded_attributes = frozenset(
+        {"details", "callsign", "registration", "aircraft_type", "altitude", "route", "low"}
+    )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """The sentence behind the headline, and the aircraft it is about."""
-        sky = self.coordinator.data
+        sky: Sky = self.coordinator.data
         if self.entity_description.key != "summary" or sky.summary is None:
             return None
         focus = sky.summary.focus
@@ -109,4 +154,29 @@ class NinerSensor(CoordinatorEntity[NinerCoordinator], SensorEntity):
             "aircraft_type": focus.type_code if focus else None,
             "altitude": focus.altitude if focus else None,
             "route": sky.route,
+        }
+
+
+class SeaSensor(NinerSensor[SeaCoordinator]):
+    """One fact about the water."""
+
+    _attr_attribution = "Positions: Open Waters AIS and its sources."
+    _unrecorded_attributes = frozenset(
+        {"details", "ship", "ship_type", "length", "speed", "destination"}
+    )
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """The sentence behind the headline, and the ship it is about."""
+        sea: Sea = self.coordinator.data
+        if self.entity_description.key != "ship_summary" or not (sea and sea.summary):
+            return None
+        focus = sea.summary.focus
+        return {
+            "details": sea.summary.details,
+            "ship": focus.name if focus else None,
+            "ship_type": NAMES[focus.kind] if focus else None,
+            "length": focus.length if focus else None,
+            "speed": focus.speed if focus else None,
+            "destination": (focus.destination or None) if focus else None,
         }

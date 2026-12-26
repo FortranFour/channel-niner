@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Ships. A second card, **Channel Niner Ships**, shows the ships and boats near home on the same kind of map, with
+  twelve kinds of vessel, smooth motion, a list and a summary. It is optional: switch on "Also look for ships" in
+  the settings. Positions come from Open Waters AIS, without an account or API key.
+- Sensors for ships: a summary, the number nearby and the closest one under way.
+
 ## 0.1.1
 
 - When adsb.fi is busy, for example because another program at home asked it in the same second, wait and try

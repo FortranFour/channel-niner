@@ -25,17 +25,25 @@ from .const import (
     CONF_BACKGROUND,
     CONF_NEAR,
     CONF_RANGE,
+    CONF_SHIP_NEAR,
+    CONF_SHIP_RANGE,
+    CONF_SHIPS,
     CONF_WATCHED,
     CONF_ZONE,
     DEFAULT_BACKGROUND,
     DEFAULT_NEAR_MILES,
     DEFAULT_RANGE_MILES,
+    DEFAULT_SHIP_NEAR_MILES,
+    DEFAULT_SHIP_RANGE_MILES,
     DEFAULT_WATCHED,
     DEFAULT_ZONE,
     DOMAIN,
     PHOTO_URL,
     POSITIONS_URL,
     ROUTE_URL,
+    SHIPS_BACKGROUND,
+    SHIPS_URL,
+    SHIPS_WATCHED,
     USER_AGENT,
 )
 from .flights import (
@@ -49,6 +57,14 @@ from .flights import (
     summarize,
     text,
 )
+from .ships import (
+    SeaSummary,
+    Ship,
+    for_card,
+    read_credits,
+    read_ships,
+    summarize_ships,
+)
 
 _LOGGER = logging.getLogger(__name__)
 TIMEOUT = aiohttp.ClientTimeout(total=15)
@@ -59,10 +75,11 @@ CACHE_SIZE = 500
 BUSY_WAIT = 2.0
 # A failed download goes unmentioned while the last one is younger than this.
 GRACE_SECONDS = 90
+SHIP_GRACE_SECONDS = 600
 HEX = re.compile(r"^[0-9A-F]{6}$")
 PHOTO_HOST = re.compile(r"^https://([a-z0-9-]+\.)*airport-data\.com/")
 
-type NinerConfigEntry = ConfigEntry[NinerCoordinator]
+type NinerConfigEntry = ConfigEntry[Niner]
 
 
 @dataclass
@@ -76,34 +93,48 @@ class Sky:
     route: str | None = None
 
 
-class NinerCoordinator(DataUpdateCoordinator[Sky]):
-    """Downloads positions: often while a card is watched, seldom otherwise."""
+@dataclass
+class Sea:
+    """The same for ships."""
+
+    ships: list[Ship] = field(default_factory=list)
+    credits: list[dict[str, str]] = field(default_factory=list)
+    stamp: float = 0.0
+    summary: SeaSummary | None = None
+
+
+@dataclass
+class Niner:
+    """What runs for the config entry. Ships are optional."""
+
+    sky: NinerCoordinator
+    sea: SeaCoordinator | None = None
+
+
+class WatchedCoordinator[DataT: (Sky, Sea)](DataUpdateCoordinator[DataT]):
+    """Downloads around a place: often while a card is watched, seldom otherwise."""
 
     config_entry: NinerConfigEntry
 
-    def __init__(self, hass: HomeAssistant, entry: NinerConfigEntry) -> None:
-        """Set the pace and the shape of the search."""
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: NinerConfigEntry,
+        name: str,
+        *,
+        slow: float,
+        fast: float,
+    ) -> None:
+        """Set the pace and the place."""
         options = {**entry.data, **entry.options}
         self.zone: str = options.get(CONF_ZONE, DEFAULT_ZONE)
         self.metric = hass.config.units.length_unit != UnitOfLength.MILES
-        scale = KM_PER_MILE if self.metric else 1.0
-        self.reach = options.get(CONF_RANGE, DEFAULT_RANGE_MILES * scale) / scale
-        self.near = min(
-            options.get(CONF_NEAR, DEFAULT_NEAR_MILES * scale) / scale, self.reach
-        )
-        self._slow = timedelta(seconds=options.get(CONF_BACKGROUND, DEFAULT_BACKGROUND))
-        self.watched_seconds: int = options.get(CONF_WATCHED, DEFAULT_WATCHED)
-        self._fast = min(timedelta(seconds=self.watched_seconds), self._slow)
+        self._slow = timedelta(seconds=slow)
+        self._fast = min(timedelta(seconds=fast), self._slow)
         self._watchers = 0
         self._session = async_get_clientsession(hass)
-        self._routes: dict[str, tuple[float, list[dict[str, Any]]]] = {}
-        self._photos: dict[str, tuple[float, dict[str, str] | None]] = {}
         super().__init__(
-            hass,
-            _LOGGER,
-            config_entry=entry,
-            name=DOMAIN,
-            update_interval=self._slow,
+            hass, _LOGGER, config_entry=entry, name=name, update_interval=self._slow
         )
 
     # ------------------------------------------------------------- watching
@@ -141,8 +172,6 @@ class NinerCoordinator(DataUpdateCoordinator[Sky]):
         elif self._listeners:
             self._schedule_refresh()
 
-    # ------------------------------------------------------------ positions
-
     @property
     def place(self) -> tuple[float, float]:
         """The middle of the search."""
@@ -160,6 +189,43 @@ class NinerCoordinator(DataUpdateCoordinator[Sky]):
             return "home"
         state = self.hass.states.get(self.zone)
         return state.name if state else "home"
+
+    async def _fetch(self, url: str) -> Any:
+        try:
+            for attempt in range(2):
+                async with self._session.get(
+                    url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT
+                ) as reply:
+                    if reply.status != 429 or attempt:
+                        reply.raise_for_status()
+                        return await reply.json(content_type=None)
+                # Something else here asked in the same second. Step out of its way.
+                await asyncio.sleep(BUSY_WAIT + random.random())
+        except (aiohttp.ClientError, TimeoutError, ValueError) as error:
+            raise UpdateFailed(f"{url.split('/')[2]}: {error}") from error
+
+class NinerCoordinator(WatchedCoordinator[Sky]):
+    """Aircraft."""
+
+    def __init__(self, hass: HomeAssistant, entry: NinerConfigEntry) -> None:
+        """Set the shape of the search."""
+        options = {**entry.data, **entry.options}
+        super().__init__(
+            hass,
+            entry,
+            DOMAIN,
+            slow=options.get(CONF_BACKGROUND, DEFAULT_BACKGROUND),
+            fast=options.get(CONF_WATCHED, DEFAULT_WATCHED),
+        )
+        scale = KM_PER_MILE if self.metric else 1.0
+        self.reach = options.get(CONF_RANGE, DEFAULT_RANGE_MILES * scale) / scale
+        self.near = min(
+            options.get(CONF_NEAR, DEFAULT_NEAR_MILES * scale) / scale, self.reach
+        )
+        self._routes: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        self._photos: dict[str, tuple[float, dict[str, str] | None]] = {}
+
+    # ------------------------------------------------------------ positions
 
     async def _async_update_data(self) -> Sky:
         lat, lon = self.place
@@ -192,20 +258,6 @@ class NinerCoordinator(DataUpdateCoordinator[Sky]):
         if (focus := sky.summary.focus) is not None:
             sky.route = await self._route_text(focus)
         return sky
-
-    async def _fetch(self, url: str) -> Any:
-        try:
-            for attempt in range(2):
-                async with self._session.get(
-                    url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT
-                ) as reply:
-                    if reply.status != 429 or attempt:
-                        reply.raise_for_status()
-                        return await reply.json(content_type=None)
-                # Something else here asked in the same second. Step out of its way.
-                await asyncio.sleep(BUSY_WAIT + random.random())
-        except (aiohttp.ClientError, TimeoutError, ValueError) as error:
-            raise UpdateFailed(f"{url.split('/')[2]}: {error}") from error
 
     # --------------------------------------------------- routes and photos
 
@@ -306,3 +358,78 @@ class NinerCoordinator(DataUpdateCoordinator[Sky]):
             "low": summary.low if summary else False,
             "route": sky.route if sky else None,
         }
+
+
+class SeaCoordinator(WatchedCoordinator[Sea]):
+    """Ships, from Open Waters AIS."""
+
+    def __init__(self, hass: HomeAssistant, entry: NinerConfigEntry) -> None:
+        """Set the shape of the search."""
+        super().__init__(
+            hass, entry, f"{DOMAIN}_ships", slow=SHIPS_BACKGROUND, fast=SHIPS_WATCHED
+        )
+        options = {**entry.data, **entry.options}
+        scale = KM_PER_MILE if self.metric else 1.0
+        self.reach = (
+            options.get(CONF_SHIP_RANGE, DEFAULT_SHIP_RANGE_MILES * scale) / scale
+        )
+        self.near = min(
+            options.get(CONF_SHIP_NEAR, DEFAULT_SHIP_NEAR_MILES * scale) / scale,
+            self.reach,
+        )
+
+    async def _async_update_data(self) -> Sea:
+        lat, lon = self.place
+        # As for aircraft: a rounded middle, and a mile more to make up for it.
+        middle, across = round(lat, 2), round(lon, 2)
+        high = (self.reach + 1) / 69
+        wide = high / max(0.1, math.cos(math.radians(middle)))
+        url = SHIPS_URL.format(
+            south=round(max(-90, middle - high), 2),
+            north=round(min(90, middle + high), 2),
+            west=round(max(-180, across - wide), 2),
+            east=round(min(180, across + wide), 2),
+        )
+        now = time.time()
+        try:
+            body = await self._fetch(url)
+            ships = read_ships(body, lat, lon, self.reach, now)
+        except (UpdateFailed, ValueError) as error:
+            if self.data and now - self.data.stamp < SHIP_GRACE_SECONDS:
+                _LOGGER.debug("Keeping the last ship positions: %s", error)
+                return self.data
+            if isinstance(error, UpdateFailed):
+                raise
+            raise UpdateFailed(f"Open Waters: {error}") from error
+        return Sea(
+            ships,
+            read_credits(body),
+            now,
+            summarize_ships(ships, self.near, metric=self.metric, place=self.place_name),
+        )
+
+    @callback
+    def card_data(self, resting: str) -> dict[str, Any]:
+        """What each ship card is sent after a download."""
+        lat, lon = self.place
+        sea = self.data if self.last_update_success else None
+        summary = sea.summary if sea else None
+        return {
+            "ok": sea is not None,
+            "ships": for_card(sea.ships, resting) if sea else [],
+            "at_rest": sum(not ship.under_way for ship in sea.ships) if sea else 0,
+            "stamp": sea.stamp if sea else None,
+            "credits": sea.credits if sea else [],
+            "center": [lat, lon],
+            "range": self.reach,
+            "near": self.near,
+            "metric": self.metric,
+            "calm": summary is None or summary.focus is None,
+            "headline": summary.headline if summary else None,
+            "details": summary.details if summary else None,
+        }
+
+
+def ships_wanted(entry: NinerConfigEntry) -> bool:
+    """Whether ships are switched on."""
+    return bool({**entry.data, **entry.options}.get(CONF_SHIPS, False))

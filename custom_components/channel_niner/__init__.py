@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -13,12 +14,20 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .const import DOMAIN, VERSION
-from .coordinator import NinerConfigEntry, NinerCoordinator
+from .coordinator import (
+    Niner,
+    NinerConfigEntry,
+    NinerCoordinator,
+    SeaCoordinator,
+    ships_wanted,
+)
+from .sensor import SHIP_SENSORS
+from .ships import RESTING_CHOICES
 
 PLATFORMS = [Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -32,6 +41,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     add_extra_js_url(hass, f"{STATIC}/channel-niner-card.js?v={VERSION}")
     websocket_api.async_register_command(hass, ws_subscribe)
+    websocket_api.async_register_command(hass, ws_subscribe_ships)
     websocket_api.async_register_command(hass, ws_route)
     websocket_api.async_register_command(hass, ws_photo)
     return True
@@ -41,7 +51,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: NinerConfigEntry) -> boo
     """Start downloading positions."""
     coordinator = NinerCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
-    entry.runtime_data = coordinator
+    entry.runtime_data = Niner(coordinator)
+    if ships_wanted(entry):
+        entry.runtime_data.sea = SeaCoordinator(hass, entry)
+        # Aircraft go on without ships if Open Waters cannot be reached.
+        await entry.runtime_data.sea.async_refresh()
+    else:
+        registry = er.async_get(hass)
+        for item in SHIP_SENSORS:
+            if entity_id := registry.async_get_entity_id(
+                Platform.SENSOR, DOMAIN, f"{entry.entry_id}_{item.key}"
+            ):
+                registry.async_remove(entity_id)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -57,9 +78,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: NinerConfigEntry) -> bo
 
 
 @callback
-def _coordinator(
+def _running(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> NinerCoordinator | None:
+) -> Niner | None:
     for entry in hass.config_entries.async_entries(DOMAIN):
         if entry.state is ConfigEntryState.LOADED:
             return entry.runtime_data
@@ -67,20 +88,26 @@ def _coordinator(
     return None
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
 @callback
-def ws_subscribe(
+def _coordinator(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> NinerCoordinator | None:
+    running = _running(hass, connection, msg)
+    return running.sky if running else None
+
+
+@callback
+def _follow(
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    coordinator: NinerCoordinator | SeaCoordinator,
+    read: Callable[[], dict[str, Any]],
 ) -> None:
-    """Send a card the sky now and after each download, while it is on screen."""
-    if (coordinator := _coordinator(hass, connection, msg)) is None:
-        return
+    """Send a card what is there now and after each download, while it is on screen."""
 
     @callback
     def send() -> None:
-        connection.send_message(
-            websocket_api.event_message(msg["id"], coordinator.card_data())
-        )
+        connection.send_message(websocket_api.event_message(msg["id"], read()))
 
     stop_listening = coordinator.async_add_listener(send)
     stop_watching = coordinator.async_watch()
@@ -93,6 +120,35 @@ def ws_subscribe(
     connection.subscriptions[msg["id"]] = leave
     connection.send_result(msg["id"])
     send()
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
+@callback
+def ws_subscribe(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The aircraft."""
+    if coordinator := _coordinator(hass, connection, msg):
+        _follow(connection, msg, coordinator, coordinator.card_data)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/subscribe_ships",
+        vol.Optional("resting", default="large"): vol.In(RESTING_CHOICES),
+    }
+)
+@callback
+def ws_subscribe_ships(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The ships."""
+    if (running := _running(hass, connection, msg)) is None:
+        return
+    if (sea := running.sea) is None:
+        connection.send_error(msg["id"], "ships_off", "Ships are switched off")
+        return
+    _follow(connection, msg, sea, lambda: sea.card_data(msg["resting"]))
 
 
 @websocket_api.websocket_command(

@@ -1,6 +1,7 @@
 """Channel Niner running inside Home Assistant."""
 
 from datetime import timedelta
+import re
 import time
 from unittest.mock import patch
 
@@ -29,6 +30,14 @@ OPTIONS = {"zone": "zone.home", "range": 10, "near": 5}
 
 def body(*planes):
     return {"ac": list(planes), "now": time.time() * 1000}
+
+
+def seaside(*ships):
+    now = dt_util.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"type": "FeatureCollection", "attribution": {}, "features": [
+        {"geometry": {"coordinates": [LON + 0.05, LAT]}, "properties": {
+            "kind": "vessel", "mmsi": n, "name": f"SHIP {n}", "sog": sog, "cog": 90, "type": 70, "length": 200, "seen": now}}
+        for n, sog in ships]}
 
 
 async def start(hass, aioclient_mock, *planes, options=None):
@@ -76,7 +85,7 @@ async def test_sensors_and_privacy(hass, aioclient_mock):
 
 async def test_card_hears_and_quickens(hass, aioclient_mock, hass_ws_client):
     entry = await start(hass, aioclient_mock, plane("abc123", 2, secret="x"))
-    coordinator = entry.runtime_data
+    coordinator = entry.runtime_data.sky
     assert coordinator.update_interval == timedelta(seconds=60)
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})
@@ -116,14 +125,14 @@ async def test_a_busy_service_is_asked_again(hass, aioclient_mock):
 
     aioclient_mock.get(FEED, side_effect=answer)
     with patch("custom_components.channel_niner.coordinator.asyncio.sleep") as wait:
-        await entry.runtime_data.async_refresh()
+        await entry.runtime_data.sky.async_refresh()
     assert wait.call_count == 1 and not replies
-    assert entry.runtime_data.data.planes[0].id == "new"
+    assert entry.runtime_data.sky.data.planes[0].id == "new"
 
 
 async def test_failure_is_told_once_it_lasts(hass, aioclient_mock, hass_ws_client):
     entry = await start(hass, aioclient_mock, plane("abc123", 2))
-    coordinator = entry.runtime_data
+    coordinator = entry.runtime_data.sky
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})
     await client.receive_json()
@@ -183,7 +192,7 @@ async def test_options_reload_metric_and_unload(hass, aioclient_mock, hass_clien
         flow["flow_id"], {**OPTIONS, "watched_seconds": 30, "background_seconds": 120})
     assert done["type"] == "create_entry"
     await hass.async_block_till_done()
-    assert entry.runtime_data.update_interval == timedelta(seconds=120)
+    assert entry.runtime_data.sky.update_interval == timedelta(seconds=120)
     http = await hass_client()
     card = await http.get("/channel_niner_static/channel-niner-card.js")
     assert card.status == 200 and "channel-niner-card" in await card.text()
@@ -198,3 +207,57 @@ async def test_diagnostics_hide_the_place(hass, aioclient_mock):
     entry = await start(hass, aioclient_mock, plane("a", 1, t="C172"))
     told = str(await async_get_config_entry_diagnostics(hass, entry))
     assert "C172" in told and "40.0" not in told and "zone" not in told
+
+
+SHIPS = re.compile(r"https://ais\.openwaters\.io/v1/vessels\?bbox=.*")
+
+
+async def test_ships_are_off_by_default(hass, aioclient_mock, hass_ws_client):
+    await start(hass, aioclient_mock)
+    assert hass.states.get("sensor.channel_niner_ship_summary") is None
+    assert not [call for call in aioclient_mock.mock_calls if "openwaters" in str(call[1])]
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/subscribe_ships"})
+    assert (await client.receive_json())["error"]["code"] == "ships_off"
+
+
+async def test_ships(hass, aioclient_mock, hass_ws_client):
+    aioclient_mock.get(SHIPS, json=seaside((1, 9), (2, 0)))
+    entry = await start(hass, aioclient_mock, options={"ships": True})
+    asked = [str(call[1]) for call in aioclient_mock.mock_calls if "openwaters" in str(call[1])]
+    assert len(asked) == 1 and "0031" not in asked[0] and "0042" not in asked[0]
+    summary = hass.states.get("sensor.channel_niner_ship_summary")
+    assert summary.state == "Cargo ship passing"
+    assert summary.attributes["ship"] == "Ship 1" and summary.attributes["ship_type"] == "Cargo ship"
+    assert hass.states.get("sensor.channel_niner_ships_nearby").state == "1"
+    sea = entry.runtime_data.sea
+    assert sea.update_interval == timedelta(seconds=300)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/subscribe_ships", "resting": "none"})
+    assert (await client.receive_json())["success"]
+    told = (await client.receive_json())["event"]
+    assert [ship["id"] for ship in told["ships"]] == ["1"] and told["at_rest"] == 1 and not told["calm"]
+    assert sea.update_interval == timedelta(seconds=60)
+    assert entry.runtime_data.sky.update_interval == timedelta(seconds=60)
+    await client.close()
+    await hass.async_block_till_done()
+    assert sea.update_interval == timedelta(seconds=300)
+
+    # Switched off again, the sensors go.
+    hass.config_entries.async_update_entry(entry, options=OPTIONS)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.sea is None
+    assert hass.states.get("sensor.channel_niner_ship_summary") is None
+    assert hass.states.get("sensor.channel_niner_summary").state == "Quiet skies near home"
+
+
+async def test_aircraft_go_on_without_ships(hass, aioclient_mock):
+    aioclient_mock.get(SHIPS, status=503)
+    entry = await start(hass, aioclient_mock, plane("abc123", 2), options={"ships": True})
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get("sensor.channel_niner_summary").state == "One flight nearby"
+    assert hass.states.get("sensor.channel_niner_ship_summary").state == "unavailable"
+    from custom_components.channel_niner.diagnostics import async_get_config_entry_diagnostics
+
+    told = await async_get_config_entry_diagnostics(hass, entry)
+    assert told["ships"] == {"last_update_success": False, "count": 0, "under_way": 0}

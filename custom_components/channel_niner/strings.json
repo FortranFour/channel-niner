@@ -3,15 +3,17 @@
     "step": {
       "user": {
         "title": "Watch the sky",
-        "description": "Channel Niner looks for aircraft around a place. Its position, rounded to about a kilometer, is sent to adsb.fi to find them.",
+        "description": "Channel Niner looks for aircraft, and ships if you like, around a place. Its position, rounded to about a kilometer, is sent to adsb.fi and Open Waters to find them.",
         "data": {
           "zone": "Around",
           "range": "Show aircraft within",
-          "near": "Count as nearby within"
+          "near": "Count as nearby within",
+          "ships": "Also look for ships"
         },
         "data_description": {
           "range": "The area of the map.",
-          "near": "The dashed ring on the map, and what the summary counts."
+          "near": "The dashed ring on the map, and what the summary counts.",
+          "ships": "For the Channel Niner Ships card. Positions come from Open Waters AIS, which hears ships near most coasts and ports."
         }
       }
     },
@@ -28,13 +30,19 @@
           "range": "Show aircraft within",
           "near": "Count as nearby within",
           "watched_seconds": "Update while a card is on screen every",
-          "background_seconds": "Update otherwise every"
+          "background_seconds": "Update otherwise every",
+          "ships": "Also look for ships",
+          "ship_range": "Show ships within",
+          "ship_near": "Count ships as nearby within"
         },
         "data_description": {
           "range": "The area of the map.",
           "near": "The dashed ring on the map, and what the summary counts.",
           "watched_seconds": "Aircraft are moved smoothly in between, so more often is rarely worth it.",
-          "background_seconds": "For the sensors. adsb.fi is free and run by volunteers."
+          "background_seconds": "For the sensors. adsb.fi is free and run by volunteers.",
+          "ships": "For the Channel Niner Ships card. Positions come from Open Waters AIS, which hears ships near most coasts and ports.",
+          "ship_range": "The area of the ship map.",
+          "ship_near": "The dashed ring on the ship map. Large ships are mentioned from twice as far."
         }
       }
     },
@@ -44,9 +52,26 @@
   },
   "entity": {
     "sensor": {
-      "summary": { "name": "Summary" },
-      "nearby": { "name": "Nearby aircraft", "unit_of_measurement": "aircraft" },
-      "closest": { "name": "Closest aircraft" }
+      "summary": {
+        "name": "Summary"
+      },
+      "nearby": {
+        "name": "Nearby aircraft",
+        "unit_of_measurement": "aircraft"
+      },
+      "closest": {
+        "name": "Closest aircraft"
+      },
+      "ship_summary": {
+        "name": "Ship summary"
+      },
+      "ships_nearby": {
+        "name": "Ships nearby",
+        "unit_of_measurement": "ships"
+      },
+      "closest_ship": {
+        "name": "Closest ship"
+      }
     }
   }
 }

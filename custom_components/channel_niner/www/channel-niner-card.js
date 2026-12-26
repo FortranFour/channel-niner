@@ -1,10 +1,10 @@
 // Channel Niner card. https://github.com/FortranFour/channel-niner  MIT license.
 //
-// A live map and list of the aircraft flying near home. The integration that
-// comes with this file downloads the positions, once for every card and sensor,
-// and more often while a card is on screen.
+// Two cards that share one map: the aircraft flying near home, and the ships on
+// the water. The integration that comes with this file downloads the positions,
+// once for every card and sensor, and more often while a card is on screen.
 //
-// Between downloads each aircraft is moved along its reported speed, heading and
+// Between downloads each one is moved along its reported speed, heading and
 // turn. The whole path ahead is handed to the browser as one animation, so the
 // motion stays even while the rest of the dashboard is busy, and it asks nothing
 // of the network. The list and summary keep the reported positions.
@@ -103,6 +103,7 @@
     .craft { display: flex; align-items: center; justify-content: center; }
     .craft svg { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff); }
     .craft.far svg { opacity: 0.6; }
+    .craft.still svg { opacity: 0.75; }
     .craft.picked .ride { border-radius: 50%; background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 2px currentColor; }
     .ride { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; will-change: transform; }
     .name .ride { display: block; }
@@ -240,10 +241,10 @@
     let lat = item.lat + item.error[0] * left;
     let lon = item.lon + item.error[1] * left;
     let track = item.track ?? 0;
-    const seconds = Math.min(LONGEST, Math.max(0, (moment - item.fixed) / 1000));
+    const seconds = Math.min(item.longest ?? LONGEST, Math.max(0, (moment - item.fixed) / 1000));
     if (item.speed && item.track !== null && seconds) {
       const rad = Math.PI / 180;
-      const turning = Math.min(seconds, 15); // Turns are not assumed to last.
+      const turning = item.turn ? Math.min(seconds, 15) : seconds; // Turns are not assumed to last.
       const step = item.speed / 3600 / 60; // Degrees of latitude per second.
       const end = track + item.turn * turning;
       const middle = (track + end) / 2 * rad;
@@ -378,6 +379,8 @@
     return best;
   }
 
+  // What the two cards share. What differs is under "for aircraft" further down,
+  // and in the card for ships after it.
   class ChannelNinerCard extends HTMLElement {
     constructor() {
       super();
@@ -502,7 +505,7 @@
       this._head = element('div', 'head');
       this._head.hidden = true;
       const key = element('div', 'key');
-      for (const item of LEVELS) {
+      for (const item of this._levels) {
         const dot = element('i');
         dot.style.background = item.color;
         const label = element('span');
@@ -512,7 +515,8 @@
       this._list = element('div', 'list');
       if (this._config.title) card.append(element('div', 'title', String(this._config.title)));
       const credit = element('div', 'credit');
-      credit.innerHTML = 'Positions: ' + this._link('https://adsb.fi', 'adsb.fi') + ' · Routes: ' + this._link('https://www.adsb.lol', 'adsb.lol');
+      this._thanks = credit;
+      this._thank();
       card.append(this._head, frame, key, this._list, credit);
       this.shadowRoot.replaceChildren(sheet, style, card);
       this._drawList();
@@ -650,35 +654,36 @@
       const attempt = this._hass.connection.subscribeMessage((sky) => {
         if (this._stop !== attempt) return;
         this._receive(sky);
-      }, { type: 'channel_niner/subscribe' });
+      }, this._request);
       this._stop = attempt;
       attempt.catch((error) => {
         if (this._stop !== attempt) return;
         this._stop = null;
-        this._receive({ ok: false, aircraft: [], problem: error?.code === 'not_ready' || error?.code === 'unknown_command' });
+        this._receive({ ok: false, aircraft: [], problem: ['not_ready', 'unknown_command', 'ships_off'].includes(error?.code) && error.code });
         this._retry = setTimeout(() => this._listen(), 15000);
       });
     }
 
     _receive(sky) {
       this._sky = sky.problem === undefined ? sky : { ...this._sky, ok: false, headline: null, problem: sky.problem };
-      if (sky.ok) this._accept(sky.aircraft, Date.now(), sky.stamp);
+      if (sky.ok) this._accept(this._listed(sky), Date.now(), sky.stamp);
       else {
         this._failed = true;
         // Old positions are worse than none.
-        if (Date.now() - this._lastGood > 90000) this._aircraft = [];
+        if (Date.now() - this._lastGood > this._patience) this._aircraft = [];
       }
       if (this._map && this._frame() && !this._button.classList.contains('moved')) this._recenter();
+      this._thank();
       this._draw();
     }
 
     _accept(list, time, stamp) {
       const home = this._home;
       const now = Date.now();
-      const read = now - Math.min(60000, Math.max(0, now - (number(stamp) ? (stamp > 1e11 ? stamp : stamp * 1000) : time)));
+      const read = now - Math.min(this._patience, Math.max(0, now - (number(stamp) ? (stamp > 1e11 ? stamp : stamp * 1000) : time)));
       const before = new Map(this._aircraft.map((item) => [item.id, item]));
-      this._aircraft = list.map((raw) => readAircraft(raw, home)).filter(Boolean)
-        .sort((a, b) => a.miles - b.miles);
+      this._aircraft = list.map((raw) => this._read(raw, home)).filter(Boolean)
+        .sort((a, b) => this._rank(a) - this._rank(b) || a.miles - b.miles);
       for (const item of this._aircraft) {
         const old = before.get(item.id);
         item.fixed = read - item.seen * 1000;
@@ -691,7 +696,7 @@
         }
         item.turn = Math.abs(item.turn ?? 0) < 0.3 ? 0 : Math.max(-4, Math.min(4, item.turn));
         // Start from where it is drawn now, and ease over to the new course.
-        if (old && this._config.predict && now - old.since < 45000) {
+        if (old && this._config.predict && now - old.since < this._ahead) {
           const drawn = predict(old, now);
           const right = predict(item, now);
           item.error = [drawn.lat - right.lat, drawn.lon - right.lon];
@@ -705,14 +710,14 @@
       if (!this.isConnected || !this._built || !this._notice) return;
       this._notice.hidden = !this._failed;
       this._notice.textContent = this._sky?.problem
-        ? 'Add Channel Niner under Settings, Devices & services.' : 'Live positions are unavailable. Trying again…';
+        ? this._setUpHint(this._sky.problem) : 'Live positions are unavailable. Trying again…';
       const { headline, details, route, low } = this._sky ?? {};
       this._head.hidden = !this._config.summary || !headline;
       if (headline) {
-        this._head.className = 'head' + (low ? ' low' : this._aircraft.some((item) => item.miles <= this._sky.near) ? '' : ' quiet');
+        this._head.className = 'head' + (low ? ' low' : this._calm ? ' quiet' : '');
         const words = element('div');
         words.append(element('b', '', headline), element('span', '', details + (route ? ' Route: ' + route + '.' : '')));
-        this._head.innerHTML = icon(RADAR, 24);
+        this._head.innerHTML = icon(this._sign, 24);
         this._head.append(words);
       }
       this._drawMap();
@@ -728,8 +733,8 @@
         const picked = item.id === this._picked;
         const size = picked ? 34 : 28;
         const far = !picked && index >= this._config.rows;
-        const kind = KINDS[item.kind];
-        const look = 'craft ' + item.kind + (picked ? ' picked' : far ? ' far' : '');
+        const kind = this._kinds[item.kind];
+        const look = 'craft ' + item.kind + (picked ? ' picked' : far ? ' far' : item.still ? ' still' : '');
         const symbol = () => L.divIcon({ className: look, iconSize: [size, size],
           html: '<div class="ride">' + icon(kind.art, kind.size, this._where(item, 0).track ?? 0) + '</div>' });
         let marker = this._markers.get(item.id);
@@ -747,7 +752,7 @@
           if (marker._look !== look) marker.setIcon(symbol());
         }
         marker._look = look;
-        marker.getElement().style.color = level(item.altitude).color;
+        marker.getElement().style.color = this._color(item);
         marker.setZIndexOffset(picked ? 1000 : 0);
       });
       for (const [id, marker] of this._markers) {
@@ -781,18 +786,20 @@
           marker.setLatLng([start.lat, start.lon]);
           const path = [];
           const turns = [];
-          for (let ms = 0; ms <= AHEAD; ms += ms < EASE ? 500 : 1000) {
+          const ahead = this._ahead;
+          const step = item.speed ? ahead / 90 : ahead; // At rest, the ends will do.
+          for (let ms = 0; ms <= ahead; ms += ms < EASE ? 500 : Math.max(1000, step)) {
             const next = predict(item, now + ms);
             const to = exact(map, next);
-            path.push({ offset: ms / AHEAD, transform: 'translate(' + (to.x - from.x).toFixed(3) + 'px,' + (to.y - from.y).toFixed(3) + 'px)' });
-            turns.push({ offset: ms / AHEAD, transform: 'rotate(' + next.track.toFixed(1) + 'deg)' });
+            path.push({ offset: ms / ahead, transform: 'translate(' + (to.x - from.x).toFixed(3) + 'px,' + (to.y - from.y).toFixed(3) + 'px)' });
+            turns.push({ offset: ms / ahead, transform: 'rotate(' + next.track.toFixed(1) + 'deg)' });
           }
           marker._path = path;
           const inside = marker.getElement().firstElementChild;
           marker._ride?.cancel();
           marker._spin?.cancel();
-          marker._ride = inside.animate(path, { duration: AHEAD, fill: 'forwards' });
-          marker._spin = inside.firstElementChild.animate(turns, { duration: AHEAD, fill: 'forwards' });
+          marker._ride = inside.animate(path, { duration: this._ahead, fill: 'forwards' });
+          marker._spin = inside.firstElementChild.animate(turns, { duration: this._ahead, fill: 'forwards' });
           marker._ride.startTime = clock;
           marker._spin.startTime = clock;
           this._carryName(marker);
@@ -809,7 +816,7 @@
       const inside = marker.getTooltip()?.getElement()?.querySelector('.ride');
       if (!inside || !marker._ride) return;
       marker._nameRide?.cancel();
-      marker._nameRide = inside.animate(marker._path, { duration: AHEAD, fill: 'forwards' });
+      marker._nameRide = inside.animate(marker._path, { duration: this._ahead, fill: 'forwards' });
       marker._nameRide.startTime = marker._ride.startTime;
     }
 
@@ -838,7 +845,7 @@
       const around = (p, r) => box(p.x - r, p.y - r, 2 * r, 2 * r);
       const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
       const taken = this._aircraft.map((item) => {
-        const reach = item.id === this._picked ? 17 : KINDS[item.kind].size / 2 - 1;
+        const reach = item.id === this._picked ? 17 : this._kinds[item.kind].size / 2 - 1;
         return { id: item.id, ...both(around(point(item), reach), around(point(item, 4000), reach)) };
       });
       taken.push(around(map.latLngToContainerPoint(this._home), 8), ...[this._button, this._mapEl.querySelector('.leaflet-control-zoom')].filter((el) => el?.offsetWidth)
@@ -854,7 +861,7 @@
         const shift = (b) => both(b, box(b.x + later.x - p.x, b.y + later.y - p.y, b.w, b.h));
         const w = this._width(item.name, picked);
         const h = 12;
-        const gap = picked ? 20 : KINDS[item.kind].size / 2 + 2;
+        const gap = picked ? 20 : this._kinds[item.kind].size / 2 + 2;
         const spots = {
           right: box(p.x + gap, p.y - h / 2, w, h),
           left: box(p.x - gap - w, p.y - h / 2, w, h),
@@ -914,7 +921,7 @@
       if (picked && !rows.includes(picked)) rows.unshift(picked);
       if (!rows.length) {
         this._list.replaceChildren(element('div', 'empty', this._failed ? 'Waiting for live positions.'
-          : this._lastGood ? 'No aircraft in the air within ' + this._length(this._range, 0) + '.' : 'Loading aircraft…'));
+          : this._lastGood ? this._none : 'Loading ' + this._many + '…'));
         return;
       }
       const others = this._aircraft.length - rows.length;
@@ -922,23 +929,69 @@
         const row = element('button', 'row' + (item === picked ? ' picked' : ''));
         row.type = 'button';
         const symbol = element('div');
-        symbol.style.color = level(item.altitude).color;
-        symbol.innerHTML = icon(KINDS[item.kind].art, Math.max(24, KINDS[item.kind].size), item.track ?? 0);
-        symbol.title = KINDS[item.kind].name;
+        symbol.style.color = this._color(item);
+        symbol.innerHTML = icon(this._kinds[item.kind].art, Math.max(24, this._kinds[item.kind].size), item.track ?? 0);
+        symbol.title = this._kinds[item.kind].name;
         const what = element('div');
         what.append(element('div', 'main', item.name),
-          element('div', 'sub', [item.operator, item.model].filter(Boolean).join(' · ') || 'Type not reported'));
+          element('div', 'sub', this._describe(item)));
         const where = element('div', 'end');
-        const arrow = item.climb > 150 ? ' ↑' : item.climb < -150 ? ' ↓' : '';
-        where.append(element('div', 'main', item.altitude === null ? 'Altitude n/a'
-          // Not corrected for air pressure, so it can read below zero by the sea.
-          : item.altitude < 100 ? 'Near ground' + arrow
-          : item.altitude.toLocaleString(this._hass.locale?.language) + ' ft' + arrow),
+        where.append(element('div', 'main', this._measure(item)),
         element('div', 'sub', this._length(item.miles) + ' ' + compass(item.bearing)));
         row.append(symbol, what, where);
         row.addEventListener('click', () => this._pick(item.id));
         return item === picked ? [row, this._details(item)] : [row];
       }), ...(others > 0 ? [element('div', 'rest', '+' + others + ' farther out, faded on the map. Tap one for details.')] : []));
+    }
+
+    // ------------------------------------------------------- for aircraft
+
+    get _request() { return { type: 'channel_niner/subscribe' }; }
+
+    get _kinds() { return KINDS; }
+
+    get _levels() { return LEVELS; }
+
+    get _sign() { return RADAR; }
+
+    get _calm() { return !this._aircraft.some((item) => item.miles <= this._sky.near); }
+
+    get _many() { return 'aircraft'; }
+
+    get _none() { return 'No aircraft in the air within ' + this._length(this._range, 0) + '.'; }
+
+    // Milliseconds: of path drawn at a time, and before old positions are dropped.
+    get _ahead() { return AHEAD; }
+
+    get _patience() { return 90000; }
+
+    _setUpHint() { return 'Add Channel Niner under Settings, Devices & services.'; }
+
+    _listed(sky) { return sky.aircraft; }
+
+    _read(raw, home) { return readAircraft(raw, home); }
+
+    _rank() { return 0; }
+
+    _color(item) { return level(item.altitude).color; }
+
+    _thank() {
+      this._thanks.innerHTML = 'Positions: ' + this._link('https://adsb.fi', 'adsb.fi') + ' · Routes: ' + this._link('https://www.adsb.lol', 'adsb.lol');
+    }
+
+    _describe(item) { return [item.operator, item.model].filter(Boolean).join(' · ') || 'Type not reported'; }
+
+    _measure(item) {
+      const arrow = item.climb > 150 ? ' ↑' : item.climb < -150 ? ' ↓' : '';
+      if (item.altitude === null) return 'Altitude n/a';
+      // Not corrected for air pressure, so it can read below zero by the sea.
+      if (item.altitude < 100) return 'Near ground' + arrow;
+      return item.altitude.toLocaleString(this._hass.locale?.language) + ' ft' + arrow;
+    }
+
+    _lookUp(item) {
+      this._lookUpRoute(item.flight);
+      this._lookUpPhoto(item);
     }
 
     _details(item) {
@@ -976,9 +1029,7 @@
       this._fly = this._picked;
       this._draw();
       const item = this._aircraft.find((one) => one.id === this._picked);
-      if (!item) return;
-      this._lookUpRoute(item.flight);
-      this._lookUpPhoto(item);
+      if (item) this._lookUp(item);
     }
 
     // The same picture stays in place while the list around it is redrawn. It is
@@ -1030,11 +1081,153 @@
     }
   }
 
-  if (!customElements.get('channel-niner-card')) customElements.define('channel-niner-card', ChannelNinerCard);
+  // ------------------------------------------------------------------ ships
+
+  // From above, bow up. Windows, hatches and pipes are cut out in white.
+  const cut = (d) => '<path d="' + d + '" fill="#fff" opacity="0.8"/>';
+  const hull = (wide, from, to) => { // A pointed bow and a square stern.
+    const [l, r] = [12 - wide / 2, 12 + wide / 2];
+    const shoulder = from + wide * 0.95;
+    return shape(`M12,${from}C${12 + wide * 0.3},${from + wide * 0.25} ${r},${from + wide * 0.6} ${r},${shoulder}V${to - 0.8}Q${r},${to} ${r - 0.8},${to}H${l + 0.8}Q${l},${to} ${l},${to - 0.8}V${shoulder}C${l},${from + wide * 0.6} ${12 - wide * 0.3},${from + wide * 0.25} 12,${from}Z`);
+  };
+  const SHIPS = {
+    cruise: { name: 'Cruise ship', size: 32, art: hull(7, 0.3, 23.7) + cut('M10.2,7.5H13.8V9H10.2ZM9.8,10.2H10.8V20.6H9.8ZM13.2,10.2H14.2V20.6H13.2ZM11.4,11.4H12.6V14H11.4ZM11.4,15.6H12.6V19.6H11.4Z') },
+    passenger: { name: 'Passenger vessel', size: 24, art: hull(8, 2, 22) + cut('M9.8,9.4H14.2V11H9.8ZM9.8,12.4H14.2V18.8H9.8Z') },
+    cargo: { name: 'Cargo ship', size: 32, art: hull(7, 0.3, 23.7) + cut('M10,6.6H14V9H10ZM10,10H14V12.4H10ZM10,13.4H14V15.8H10ZM9.6,19H14.4V20.8H9.6Z') },
+    tanker: { name: 'Tanker', size: 32, art: hull(7.4, 0.3, 23.7) + cut('M11.6,5.6H12.4V17.6H11.6ZM9.8,9.4H14.2V10.2H9.8ZM9.8,13.2H14.2V14H9.8ZM9.6,19H14.4V20.8H9.6Z') },
+    military: { name: 'Military vessel', size: 30, art: hull(5.6, 0.2, 23.8) + cut('M11.6,4.4H12.4V6.6H11.6ZM10.6,7.4H13.4V9H10.6ZM10.4,11H13.6V15.6H10.4ZM10.6,18H13.4V21.4H10.6Z') },
+    fishing: { name: 'Fishing vessel', size: 20, art: hull(8, 2.4, 21.6) + cut('M9.8,8.6H14.2V12H9.8ZM11.5,13.4H12.5V19.8H11.5Z') },
+    tug: { name: 'Tug', size: 20, art: hull(10.4, 3, 21) + cut('M9,9.6H15V14H9ZM11,16H13V18H11Z') },
+    service: { name: 'Service vessel', size: 22, art: hull(8, 2, 22) + cut('M9.8,8H14.2V11.2H9.8ZM11.3,13H12.7V14.6H14.3V16H12.7V17.6H11.3V16H9.7V14.6H11.3Z') },
+    fast: { name: 'High-speed craft', size: 22, art: shape('M12,1L15.4,9L16.4,21.6H13.2L12,18.6L10.8,21.6H7.6L8.6,9Z') + cut('M10.6,9.4H13.4V12.6H10.6Z') },
+    sail: { name: 'Sailing vessel', size: 20, art: hull(6.4, 1.4, 22.4) + '<path d="M12,6.4Q19.4,11 17.4,18.4L12,16.4Z" stroke="#fff" stroke-width="0.8"/>' },
+    pleasure: { name: 'Pleasure craft', size: 18, art: hull(8.6, 2, 22) + cut('M9.4,10.4Q12,8.6 14.6,10.4V12.4H9.4ZM9.8,14H14.2V18.6H9.8Z') },
+    other: { name: 'Vessel', size: 20, art: hull(7.4, 2, 22) },
+  };
+  const SHIP_COLORS = [
+    { color: '#ef6c00', text: 'Cargo, tanker', kinds: ['cargo', 'tanker'] },
+    { color: '#0288d1', text: 'Passenger', kinds: ['cruise', 'passenger', 'fast'] },
+    { color: '#00897b', text: 'Pleasure, sail', kinds: ['pleasure', 'sail'] },
+    { color: '#5c6bc0', text: 'Working, military, other', kinds: [] },
+  ];
+  const FERRY = 'M6,6H18V9.96L12,8L6,9.96M3.94,19H4C5.6,19 7,18.12 8,17C9,18.12 10.4,19 12,19C13.6,19 15,18.12 16,17C17,18.12 18.4,19 20,19H20.05L21.95,12.31C22.03,12.06 22,11.78 21.89,11.54C21.76,11.3 21.55,11.12 21.29,11.04L20,10.62V6C20,4.89 19.1,4 18,4H15V1H9V4H6A2,2 0 0,0 4,6V10.62L2.71,11.04C2.45,11.12 2.24,11.3 2.11,11.54C2,11.78 1.97,12.06 2.05,12.31M20,21C18.61,21 17.22,20.53 16,19.67C13.56,21.38 10.44,21.38 8,19.67C6.78,20.53 5.39,21 4,21H2V23H4C5.37,23 6.74,22.65 8,22C10.5,23.3 13.5,23.3 16,22C17.26,22.65 18.62,23 20,23H22V21H20Z';
+
+  class ChannelNinerShipsCard extends ChannelNinerCard {
+    static getConfigForm() {
+      const form = super.getConfigForm();
+      const own = { rows: 'Ships in the list', resting: 'Ships at rest' };
+      const help = { rows: 'Ships under way come first, then the nearest. The rest are faded on the map.',
+        resting: 'Docked or at anchor. Large means 100 meters (330 feet) or longer.',
+        predict: 'Moves ships along their course between updates. Positions are often a minute or two old.' };
+      const names = ['title', 'rows', 'height', 'tile_url'];
+      const [title, rows, height, tiles] = names.map((name) => form.schema.find((field) => field.name === name));
+      const switches = form.schema.find((field) => field.type === 'grid').schema.filter((field) => field.name !== 'photos');
+      return {
+        schema: [title, rows, { name: 'resting', default: 'large', selector: { select: { mode: 'dropdown', options: [
+          { value: 'large', label: 'Show large ships' }, { value: 'all', label: 'Show all' }, { value: 'none', label: 'Hide' }] } } },
+        height, { type: 'grid', name: '', schema: switches }, tiles],
+        computeLabel: (field) => own[field.name] ?? form.computeLabel(field),
+        computeHelper: (field) => help[field.name] ?? form.computeHelper(field),
+      };
+    }
+
+    get _request() {
+      const { resting } = this._config;
+      return { type: 'channel_niner/subscribe_ships', resting: ['all', 'none'].includes(resting) ? resting : 'large' };
+    }
+
+    get _kinds() { return SHIPS; }
+
+    get _levels() { return SHIP_COLORS; }
+
+    get _sign() { return FERRY; }
+
+    get _calm() { return Boolean(this._sky?.calm); }
+
+    get _many() { return 'ships'; }
+
+    get _none() {
+      const resting = this._sky?.at_rest;
+      return 'No ships under way within ' + this._length(this._range, 0) + '.' + (resting ? ' ' + resting + ' at rest, not shown.' : '');
+    }
+
+    get _ahead() { return 150000; }
+
+    get _patience() { return 900000; }
+
+    _setUpHint(problem) {
+      return problem === 'ships_off'
+        ? 'Turn on "Also look for ships" under Settings, Devices & services, Channel Niner, Configure.' : super._setUpHint();
+    }
+
+    _listed(sky) { return sky.ships; }
+
+    _read(raw, home) {
+      const moving = raw.speed > 0;
+      return { id: raw.id, name: raw.name, lat: raw.lat, lon: raw.lon, kind: SHIPS[raw.kind] ? raw.kind : 'other',
+        still: !moving, speed: raw.speed, longest: 240, // Seconds; ships turn into harbors.
+        track: moving ? raw.course ?? raw.heading : raw.heading ?? raw.course, turn: 0, climb: 0,
+        seen: Math.max(0, Date.now() / 1000 - raw.heard), heard: raw.heard, length: raw.length, destination: raw.destination,
+        flag: raw.flag, miles: raw.miles, bearing: raw.bearing };
+    }
+
+    _accept(list, time) { super._accept(list, time, time); }
+
+    _rank(item) { return item.still ? 1 : 0; }
+
+    _color(item) { return (SHIP_COLORS.find((group) => group.kinds.includes(item.kind)) ?? SHIP_COLORS.at(-1)).color; }
+
+    _thank() {
+      const parts = (this._sky?.credits ?? [{ name: 'Open Waters AIS', url: 'https://openwaters.io/ais/' }]).map(({ name, url }) => {
+        const part = element(/^https:\/\//.test(url) ? 'a' : 'span', '', name);
+        if (part.localName === 'a') Object.assign(part, { href: url, target: '_blank', rel: 'noreferrer' });
+        return part;
+      });
+      this._thanks?.replaceChildren('Positions: ', ...parts.flatMap((part, index) => (index ? [', ', part] : [part])));
+    }
+
+    _size(item) {
+      if (!item.length) return '';
+      return this._sky?.metric ? Math.round(item.length) + ' m' : Math.round(item.length * 3.28084).toLocaleString(this._hass.locale?.language) + ' ft';
+    }
+
+    _describe(item) { return [SHIPS[item.kind].name, this._size(item)].filter(Boolean).join(' · '); }
+
+    _measure(item) { return item.still ? 'At rest' : item.speed.toFixed(item.speed < 10 ? 1 : 0) + ' knots'; }
+
+    _lookUp() {}
+
+    _details(item) {
+      const box = element('div', 'more');
+      if (item.destination) box.append(element('div', '', (item.still ? 'Destination entered: ' : 'Bound for ') + item.destination));
+      if (!item.still) {
+        const speed = this._sky?.metric ? Math.round(item.speed * 1.852) + ' km/h' : Math.round(item.speed * 1.15078) + ' mph';
+        box.append(element('div', '', speed + (item.track === null ? '' : ', heading ' + compass(item.track))));
+      }
+      let country = '';
+      try {
+        country = item.flag && new Intl.DisplayNames([this._hass.locale?.language || 'en'], { type: 'region' }).of(item.flag);
+      } catch (error) { /* An unknown flag is left out. */ }
+      const minutes = Math.round((Date.now() / 1000 - item.heard) / 60);
+      box.append(element('div', '', [country && 'Flag: ' + country, 'Heard ' + (minutes < 1 ? 'just now' : minutes + ' min ago')].filter(Boolean).join(' · ')));
+      const link = element('a', '', 'Look up on MarineTraffic');
+      link.href = 'https://www.marinetraffic.com/en/ais/details/ships/mmsi:' + encodeURIComponent(item.id);
+      link.target = '_blank';
+      link.rel = 'noreferrer';
+      box.append(link);
+      return box;
+    }
+  }
+
   window.customCards = window.customCards || [];
-  if (!window.customCards.some((card) => card.type === 'channel-niner-card')) {
-    window.customCards.push({ type: 'channel-niner-card', name: 'Channel Niner',
-      description: 'A live map and list of the aircraft flying near home.', preview: false,
-      documentationURL: 'https://github.com/FortranFour/channel-niner' });
+  for (const [type, card, name, description] of [
+    ['channel-niner-card', ChannelNinerCard, 'Channel Niner', 'A live map and list of the aircraft flying near home.'],
+    ['channel-niner-ships-card', ChannelNinerShipsCard, 'Channel Niner Ships', 'A live map and list of the ships near home.'],
+  ]) {
+    if (!customElements.get(type)) customElements.define(type, card);
+    if (!window.customCards.some((other) => other.type === type)) {
+      window.customCards.push({ type, name, description, preview: false,
+        documentationURL: 'https://github.com/FortranFour/channel-niner' });
+    }
   }
 })();

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import voluptuous as vol
@@ -14,6 +15,7 @@ from homeassistant.config_entries import (
 from homeassistant.const import UnitOfLength
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     EntitySelector,
     EntitySelectorConfig,
     NumberSelector,
@@ -25,11 +27,16 @@ from .const import (
     CONF_BACKGROUND,
     CONF_NEAR,
     CONF_RANGE,
+    CONF_SHIP_NEAR,
+    CONF_SHIP_RANGE,
+    CONF_SHIPS,
     CONF_WATCHED,
     CONF_ZONE,
     DEFAULT_BACKGROUND,
     DEFAULT_NEAR_MILES,
     DEFAULT_RANGE_MILES,
+    DEFAULT_SHIP_NEAR_MILES,
+    DEFAULT_SHIP_RANGE_MILES,
     DEFAULT_WATCHED,
     DEFAULT_ZONE,
     DOMAIN,
@@ -60,7 +67,20 @@ def _schema(hass: HomeAssistant, now: dict[str, Any], *, pace: bool) -> vol.Sche
             CONF_NEAR, default=now.get(CONF_NEAR, 8 if metric else DEFAULT_NEAR_MILES)
         ): _number(1, 80 if metric else 50, unit),
     }
+    fields[vol.Required(CONF_SHIPS, default=now.get(CONF_SHIPS, False))] = BooleanSelector()
     if pace:
+        fields[
+            vol.Required(
+                CONF_SHIP_RANGE,
+                default=now.get(CONF_SHIP_RANGE, 32 if metric else DEFAULT_SHIP_RANGE_MILES),
+            )
+        ] = _number(3, 160 if metric else 100, unit)
+        fields[
+            vol.Required(
+                CONF_SHIP_NEAR,
+                default=now.get(CONF_SHIP_NEAR, 8 if metric else DEFAULT_SHIP_NEAR_MILES),
+            )
+        ] = _number(1, 80 if metric else 50, unit)
         fields[
             vol.Required(CONF_WATCHED, default=now.get(CONF_WATCHED, DEFAULT_WATCHED))
         ] = _number(10, 120, "s")
@@ -73,6 +93,8 @@ def _schema(hass: HomeAssistant, now: dict[str, Any], *, pace: bool) -> vol.Sche
 def _check(answers: dict[str, Any]) -> dict[str, str]:
     if answers[CONF_NEAR] > answers[CONF_RANGE]:
         return {CONF_NEAR: "near_beyond_range"}
+    if answers.get(CONF_SHIP_NEAR, 0) > answers.get(CONF_SHIP_RANGE, math.inf):
+        return {CONF_SHIP_NEAR: "near_beyond_range"}
     return {}
 
 

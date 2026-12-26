@@ -1,6 +1,6 @@
 <p align="center"><img src="brand/logo.png" alt="Channel Niner" width="420"></p>
 
-A live map of the aircraft flying near your home, for Home Assistant.
+A live map of the aircraft flying near your home, for Home Assistant. Ships too, if you live by the water.
 
 ![The card, with invented flights near New York](docs/card.png)
 
@@ -14,6 +14,7 @@ say "niner". This does not play the radio; it shows you who is up there.
 - **Where it is going.** Tap an aircraft for its route, estimated arrival, speed and a photograph. A route is
   shown only if it fits what the aircraft is doing.
 - **A summary in plain words**, on the card and as a sensor you can use in automations.
+- **Ships, if you like**, on a card of their own.
 - No account, no API key, no YAML.
 
 ## Install
@@ -49,6 +50,19 @@ tile_url: ""     # another map source, such as https://tile.openstreetmap.org/{z
 
 To zoom, pinch, use the wheel or the + and − buttons.
 
+## The ship card
+
+Switch on **Also look for ships** under **Settings > Devices & services > Channel Niner > Configure**, then add the
+**Channel Niner Ships** card. It shows ships and boats under way, and large ones at rest, with their type, size, speed
+and where they say they are bound. The settings are those of the other card, without `photos` and with one more:
+
+```yaml
+type: custom:channel-niner-ships-card
+resting: large   # ships docked or at anchor: large (100 meters or longer), all or none
+```
+
+Ship positions are downloaded once a minute while a ship card is on someone's screen and every 5 minutes otherwise.
+
 ## The integration
 
 Under **Settings > Devices & services > Channel Niner > Configure** you can set the place to look around, how far
@@ -60,6 +74,9 @@ while a card is on someone's screen and every 60 seconds otherwise. One download
 | Summary | A headline such as "Low-altitude flight nearby". Attributes: `details` (a full sentence), `low`, `callsign`, `registration`, `aircraft_type`, `altitude` and `route`. |
 | Nearby aircraft | How many are within the nearby distance. |
 | Closest aircraft | How far away the closest one is. |
+| Ship summary | With ships on: a headline such as "Cruise ship passing". Attributes: `details`, `ship`, `ship_type`, `length` (meters), `speed` (knots) and `destination`. |
+| Ships nearby | With ships on: how many are under way within the nearby distance. |
+| Closest ship | With ships on: how far away the closest one under way is. |
 
 For example, to be told when a helicopter comes close:
 
@@ -88,12 +105,16 @@ actions:
   shown as "Near ground".
 - **Airline names** are built in for about 45 airlines, mostly in North America. For others you see the
   registered owner or the type. Additions are welcome.
+- **Ships are heard by shore receivers**, so some coasts have gaps, and small boats need not say where they are.
+  Positions are often a minute or two old; the map shows where each ship should be by now.
+- **What a ship says about itself is typed in by its crew.** Types, sizes and destinations can be wrong or out of date.
 
 ## Your privacy
 
 | Who | What they receive | When |
 |---|---|---|
 | [adsb.fi](https://adsb.fi) | Your place, rounded to 0.01 degree (about a kilometer) | At every update |
+| [Open Waters](https://openwaters.io/ais/) | The area around your place, from the same rounded middle | At every ship update, if ships are on |
 | [adsb.lol](https://www.adsb.lol) | Flight numbers | For the flight in the summary and those you tap |
 | [airport-data.com](https://airport-data.com) | An aircraft's address and registration | When you tap an aircraft |
 | [OpenFreeMap](https://openfreemap.org) | Which part of the map you look at | When a map is shown |
@@ -108,6 +129,8 @@ This card shows data that others give away. Please read their terms.
 - Positions: [adsb.fi](https://github.com/adsbfi/opendata), for **personal, non-commercial use only**. Consider
   setting up a receiver for them.
 - Routes: [adsb.lol](https://www.adsb.lol) and the Virtual Radar Server standing data, under the ODbL.
+- Ships: [Open Waters AIS](https://openwaters.io/ais/), free for **non-commercial use**, and the networks it names,
+  such as [AISHub](https://www.aishub.net). They are credited on the card.
 - Photographs: [airport-data.com](https://airport-data.com), © their photographers.
 - Maps: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://www.openmaptiles.org/), data from
   [OpenStreetMap](https://www.openstreetmap.org/copyright).

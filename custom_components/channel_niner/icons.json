@@ -1,9 +1,24 @@
 {
   "entity": {
     "sensor": {
-      "summary": { "default": "mdi:radar" },
-      "nearby": { "default": "mdi:airplane" },
-      "closest": { "default": "mdi:airplane-marker" }
+      "summary": {
+        "default": "mdi:radar"
+      },
+      "nearby": {
+        "default": "mdi:airplane"
+      },
+      "closest": {
+        "default": "mdi:airplane-marker"
+      },
+      "ship_summary": {
+        "default": "mdi:ferry"
+      },
+      "ships_nearby": {
+        "default": "mdi:sail-boat"
+      },
+      "closest_ship": {
+        "default": "mdi:map-marker-distance"
+      }
     }
   }
 }

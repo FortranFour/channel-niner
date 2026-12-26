@@ -18,12 +18,20 @@ window.planes = () => [
 ];
 window.sky = (more = {}) => ({ ok: true, aircraft: planes(), stamp: Date.now() / 1000, center: [LAT, LON], range: 10, near: 5, metric: false,
   headline: 'Low-altitude flight nearby', details: 'Flight N172CN (C172) is 2.4 mi away at 1,100 ft, heading northeast at 110 mph; 3 aircraft within 5 mi.', low: true, route: null, ...more });
+const S = (id, name, kind, east, north, speed, course, length, more = {}) => ({ id, name, kind, lat: LAT + north / 69, lon: LON + east / 52.4, speed, course,
+  heading: course, length, destination: '', flag: 'US', heard: Date.now() / 1000 - 60, miles: Math.hypot(east, north), bearing: (Math.atan2(east, north) * 180 / Math.PI + 360) % 360, ...more });
+window.sea = (more = {}) => ({ ok: true, stamp: Date.now() / 1000, center: [LAT, LON], range: 12, near: 5, metric: false, at_rest: 9, credits: [{ name: 'Open Waters AIS', url: 'https://openwaters.io/ais/' }, { name: 'AISHub', url: 'https://www.aishub.net' }, { name: '<b>plain</b>', url: 'javascript:1' }],
+  headline: 'Cruise ship passing', details: 'Example Star, a cruise ship, 965 ft long, is 6.4 mi south, heading northwest at 14 knots, bound for New York.',
+  ships: [S('1', 'Example Star', 'cruise', 1, -6.3, 14.2, 315, 294, { destination: 'New York', flag: 'BS' }), S('2', 'Sample Trader', 'cargo', -6, -8, 11, 60, 300, { flag: 'LR' }), S('3', 'Test Spirit', 'tanker', 7, -7.5, 9.5, 270, 183),
+    S('4', 'Little Tug', 'tug', -4.5, -5, 6, 20, 28), S('5', 'Wind Sample', 'sail', 4, -4.6, 5, 200, 12), S('6', 'Weekend Example', 'pleasure', -2, -7.4, 17.6, 120, 14), S('7', 'Harbor Sample', 'passenger', -7.2, 1, 12, 10, 40),
+    S('8', 'US Warship 0', 'military', 3.4, -9.6, 15, 90, 155), S('9', 'Dock Example', 'cargo', -8.6, 4.2, 0, 45, 210)], ...more });
 window.log = []; window.subs = new Map(); let id = 0;
-window.connection = { subscribeMessage: async (cb, msg) => { log.push(msg.type); if (window.refuse) throw { code: 'not_ready' }; const n = ++id; subs.set(n, cb); setTimeout(() => cb(sky(window.extra)), 20); return () => { subs.delete(n); log.push('stop'); }; } };
+window.connection = { subscribeMessage: async (cb, msg) => { log.push(msg.type); if (window.refuse) throw { code: window.refuse === true ? 'not_ready' : window.refuse }; const make = msg.type.endsWith('ships') ? sea : sky; window.asked = msg; const n = ++id; subs.set(n, cb); setTimeout(() => cb(make(window.extra)), 20); return () => { subs.delete(n); log.push('stop'); }; } };
 const CITY = { JFK: ['New York', 40.64, -73.78], LAX: ['Los Angeles', 33.94, -118.4], MCO: ['Orlando', 28.43, -81.31] };
 window.hass = (dark = false) => ({ connection, themes: { darkMode: dark }, locale: { language: 'en', time_format: 'language' }, config: { latitude: LAT, longitude: LON }, states: {},
   callWS: async (msg) => { log.push(msg.type + ' ' + (msg.callsign || msg.hex)); if (msg.type.endsWith('/route')) return { stops: ({ UAL9012: ['LAX', 'JFK'], JBU9044: ['JFK', 'MCO'] }[msg.callsign] || []).map((c) => ({ code: c, city: CITY[c][0], lat: CITY[c][1], lon: CITY[c][2] })) }; return { photo: window.photo || null }; } });
+window.pushSea = (more) => subs.forEach((cb) => cb(sea(more)));
 window.push = (more) => subs.forEach((cb) => cb(sky(more)));
-window.make = (config = {}, dark = false) => { const c = document.createElement('channel-niner-card'); c.setConfig(config); c.hass = hass(dark); page.replaceChildren(c); window.c = c; };
+window.make = (config = {}, dark = false, type = 'channel-niner-card') => { const c = document.createElement(type); c.setConfig(config); c.hass = hass(dark); page.replaceChildren(c); window.c = c; };
 </script>
 <script type="module" src="../custom_components/channel_niner/www/channel-niner-card.js?v=dev"></script>
