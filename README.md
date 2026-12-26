@@ -2,7 +2,9 @@
 
 A live map of the aircraft flying near your home, for Home Assistant. Ships too, if you live by the water.
 
-![The card, with invented flights near New York](docs/card.png)
+![The aircraft card, light and dark, with invented flights near New York](docs/card.png)
+
+<sub>The flights are invented. The photograph is a public-domain stand-in by the US Air Force; yours come from airport-data.com.</sub>
 
 Airlines used to let passengers listen in on the cockpit radio, on channel 9 of the armrest. Pilots
 say "niner". This does not play the radio; it shows you who is up there.
@@ -52,7 +54,10 @@ To zoom, pinch, use the wheel or the + and − buttons.
 
 ## The ship card
 
-![The ship card, with invented ships near New York](docs/ships.png)
+![The ship card, light and dark, with invented traffic near New York](docs/ships.png)
+
+<sub>The traffic is invented. Torino is a real ship, photographed by
+[W.carter](https://commons.wikimedia.org/wiki/File:Vehicles_Carrier_Torino_at_Skandiahamnen_2.jpg) (CC0).</sub>
 
 Switch on **Also look for ships** under **Settings > Devices & services > Channel Niner > Configure**, then add the
 **Channel Niner Ships** card. It shows ships and boats under way, and large ones at rest, with their type, size, speed
