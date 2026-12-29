@@ -613,6 +613,8 @@
             pane: 'tilePane' });
           this._tiles?.remove();
           this._tiles = layer.addTo(map);
+          // Drawn, or drawn anew for another part or zoom.
+          layer.getMaplibreMap().on('idle', () => { if (this._tiles === layer) this._chart(); });
           this._tone(dark, false);
           if (!this._credited) {
             this._credited = true;
@@ -707,6 +709,7 @@
           item.turn = (((item.track - old.track) % 360 + 540) % 360 - 180) / gap;
         }
         item.turn = Math.abs(item.turn ?? 0) < 0.3 ? 0 : Math.max(-4, Math.min(4, item.turn));
+        item.longest = this._reach(item) ?? (old && old.fixed === item.fixed ? old.longest : item.longest);
         // Start from where it is drawn now, and ease over to the new course.
         if (old && this._config.predict && now - old.since < this._ahead) {
           const drawn = predict(old, now);
@@ -776,6 +779,12 @@
       }
       this._move();
     }
+
+    // For how many seconds it can go on without news, if the map tells. Aircraft are not held up by land.
+    _reach() { return undefined; }
+
+    // Once the map is drawn, or shows another part.
+    _chart() {}
 
     _where(item, ahead) {
       return this._config.predict ? predict(item, Date.now() + ahead) : item;
@@ -1140,6 +1149,10 @@
   ];
   const FERRY = 'M6,6H18V9.96L12,8L6,9.96M3.94,19H4C5.6,19 7,18.12 8,17C9,18.12 10.4,19 12,19C13.6,19 15,18.12 16,17C17,18.12 18.4,19 20,19H20.05L21.95,12.31C22.03,12.06 22,11.78 21.89,11.54C21.76,11.3 21.55,11.12 21.29,11.04L20,10.62V6C20,4.89 19.1,4 18,4H15V1H9V4H6A2,2 0 0,0 4,6V10.62L2.71,11.04C2.45,11.12 2.24,11.3 2.11,11.54C2,11.78 1.97,12.06 2.05,12.31M20,21C18.61,21 17.22,20.53 16,19.67C13.56,21.38 10.44,21.38 8,19.67C6.78,20.53 5.39,21 4,21H2V23H4C5.37,23 6.74,22.65 8,22C10.5,23.3 13.5,23.3 16,22C17.26,22.65 18.62,23 20,23H22V21H20Z';
 
+  // Seconds a ship is carried forward without news. Some places are heard from only every five minutes.
+  const AFLOAT = 480; // Where the map shows water all the way.
+  const UNCHARTED = 180; // Where it cannot tell.
+
   class ChannelNinerShipsCard extends ChannelNinerCard {
     static getConfigForm() {
       const form = super.getConfigForm();
@@ -1194,13 +1207,69 @@
     _read(raw, home) {
       const moving = raw.speed > 0;
       return { id: raw.id, name: raw.name, lat: raw.lat, lon: raw.lon, kind: SHIPS[raw.kind] ? raw.kind : 'other',
-        still: !moving, speed: raw.speed, longest: 480, // Seconds. Some places are heard from only every five minutes.
+        still: !moving, speed: raw.speed, longest: UNCHARTED,
         track: moving ? raw.course ?? raw.heading : raw.heading ?? raw.course, turn: 0, climb: 0,
         seen: Math.max(0, Date.now() / 1000 - raw.heard), heard: raw.heard, length: raw.length, destination: raw.destination,
         flag: raw.flag, imo: raw.imo, ...(this._middle ? fromMiddle(home, raw.lat, raw.lon) : { miles: raw.miles, bearing: raw.bearing }) };
     }
 
     _accept(list, time) { super._accept(list, time, time); }
+
+    // Along its course to the last of the water, so that a ship coming in to dock does not go on into town.
+    _reach(item) {
+      if (item.still || !item.speed || item.track === null || item.track === undefined) return undefined;
+      const chart = !this._pictures && this._tiles?.getMaplibreMap?.();
+      // Until it is drawn, all but the last view would seem to be land. It is looked at again then.
+      if (!chart?.loaded()) return undefined;
+      const layers = this._waters(chart);
+      if (!layers.length) return undefined;
+      const { clientWidth: width, clientHeight: height } = chart.getCanvas();
+      const bare = { ...item, error: [0, 0], longest: AFLOAT };
+      const spot = (seconds) => {
+        const { lat, lon } = predict(bare, item.fixed + seconds * 1000);
+        const at = chart.project([lon, lat]);
+        if (at.x < 0 || at.y < 0 || at.x > width || at.y > height) return null; // Out of sight.
+        return { x: at.x, y: at.y, wet: chart.queryRenderedFeatures(at, { layers }).length > 0 };
+      };
+      const first = spot(0);
+      if (!first) return undefined;
+      const second = item.speed * 1852 / 3600; // Meters.
+      const step = Math.max(AFLOAT / 100, 40 / second);
+      let last = first.wet ? 0 : null;
+      for (let at = step; at <= AFLOAT; at += step) {
+        const here = spot(at);
+        if (!here) return AFLOAT;
+        if (here.wet) last = at;
+        // At its berth the map may have it on the quay: it has 200 meters to find the water.
+        else if (last !== null || at * second > 200) return last ?? 0;
+      }
+      return AFLOAT;
+    }
+
+    _waters(chart) {
+      return chart.getStyle().layers.filter((layer) => layer.type === 'fill' && (layer['source-layer'] ?? layer.id) === 'water').map((layer) => layer.id);
+    }
+
+    _chart() {
+      if (!this._config.predict) return;
+      const now = Date.now();
+      let changed = false;
+      for (const item of this._aircraft) {
+        const reach = this._reach(item);
+        if (reach === undefined || Math.abs(reach - item.longest) < 1) continue;
+        const drawn = predict(item, now);
+        item.longest = reach;
+        item.since = now;
+        item.error = [0, 0];
+        if (this._charted) { // Not at first, when nobody has seen it elsewhere.
+          const right = predict(item, now);
+          item.error = [drawn.lat - right.lat, drawn.lon - right.lon];
+        }
+        changed = true;
+      }
+      this._charted = true;
+      if (changed) this._move();
+    }
 
     _rank(item) { return item.still ? 1 : 0; }
 

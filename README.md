@@ -120,7 +120,7 @@ actions:
 - **Airline names** are built in for about 45 airlines, mostly in North America. For others you see the
   registered owner or the type. Additions are welcome.
 - **Ships are heard by shore receivers**, so some coasts have gaps, and small boats need not say where they are.
-  Positions can be several minutes old; the map shows where each ship should be by now.
+  Positions can be several minutes old; the map shows where each ship should be by now, and stops it at the shore.
 - **What a ship says about itself is typed in by its crew.** Types, sizes and destinations can be wrong or out of date.
 - **Ship photographs** are looked up by IMO number, which small boats do not have, and shown only if the name agrees too.
   They can be old; the year is given.

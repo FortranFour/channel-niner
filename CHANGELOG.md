@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Ships stop at the shore. Between reports a ship is carried forward along its course, and one coming in to dock could
+  go on for blocks into town. The card now looks at the water on the map and holds the ship at the last of it until it is
+  heard from again. Where the map cannot tell, it goes on for 3 minutes instead of 8.
+
 ## 0.4.0
 
 - `center`: another middle for a card's map than your home, such as a landmark, for a dashboard you share. Distances
