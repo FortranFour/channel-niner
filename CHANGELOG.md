@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- The right aircraft in the photograph. Registrations are used again, so a new Southwest 737 could be shown as the crop
+  duster that had its number before. The card now asks airport-data.com what is in the picture, and if that is another
+  kind of aircraft, it shows a typical one of the right model and says so.
+- Typical photographs for 43 more types: the common airliners.
+- "No ship reports" instead of "Quiet waters" where next to nothing is being heard, with how long it has been. Open
+  Waters, the source of ship positions, lost two large sources on January 1, 2027, and some coasts are no longer
+  covered. The sensor for ships nearby is then unknown rather than 0.
+
 ## 0.4.1
 
 - Ships stop at the shore. Between reports a ship is carried forward along its course, and one coming in to dock could

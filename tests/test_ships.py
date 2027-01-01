@@ -7,6 +7,7 @@ import pytest
 from custom_components.channel_niner.ships import (
     destination,
     for_card,
+    hearing,
     kind_of,
     neat,
     read_credits,
@@ -41,6 +42,19 @@ def test_what_is_kept():
     assert [s.under_way for s in found] == [False, True, False, True]
     with pytest.raises(ValueError):
         read_ships({"error": "busy"}, LAT, LON, 20, NOW)
+
+
+def test_hearing():
+    def said(*ages, **more):
+        return hearing({"features": [ship(n, age=age, **more) for n, age in enumerate(ages)]}, NOW)
+
+    assert said(60, 90, 1700) is None and said(*[60] * 10, *[50000] * 400) is None
+    assert said() == "Nothing is being heard from this area, so ships may be passing unseen."
+    assert "for 15 hours," in said(54000, 60000, 90000) and "for an hour," in said(3700) and "for 3 days," in said(260000)
+    assert said(60, 54000).startswith("Only 1 ship heard") and said(60, 60, 9000).startswith("Only 2 ships heard")
+    assert said(*[60] * 3, *[50000] * 400).startswith("Only 3 ships")  # Three of hundreds: strays.
+    assert said(60, 60, 60, kind="aton").startswith("Nothing is being heard")
+    assert hearing({"features": [None, {}, {"properties": {"seen": "?"}}]}, NOW).startswith("Nothing is being")
 
 
 def test_impossible_facts_are_dropped():

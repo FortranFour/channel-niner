@@ -89,7 +89,7 @@ while a card is on someone's screen and every 60 seconds otherwise. One download
 | Nearby aircraft | How many are within the nearby distance. |
 | Closest aircraft | How far away the closest one is. |
 | Ship summary | With ships on: a headline such as "Cruise ship passing". Attributes: `details`, `ship`, `ship_type`, `length` (meters), `speed` (knots) and `destination`. |
-| Ships nearby | With ships on: how many are under way within the nearby distance. |
+| Ships nearby | With ships on: how many are under way within the nearby distance. Unknown if too little is heard to say. |
 | Closest ship | With ships on: how far away the closest one under way is. |
 
 For example, to be told when a helicopter comes close:
@@ -120,12 +120,17 @@ actions:
 - **Airline names** are built in for about 45 airlines, mostly in North America. For others you see the
   registered owner or the type. Additions are welcome.
 - **Ships are heard by shore receivers**, so some coasts have gaps, and small boats need not say where they are.
+  On January 1, 2027, Open Waters [lost two large sources](https://openwaters.io/updates/ais-coverage-is-changing/), and
+  with them much of some coasts. Where next to nothing is heard, the card says "No ship reports" rather than that the
+  water is quiet. A receiver of your own, shared with Open Waters, fills the gap for you and your neighbors.
   Positions can be several minutes old; the map shows where each ship should be by now, and stops it at the shore.
 - **What a ship says about itself is typed in by its crew.** Types, sizes and destinations can be wrong or out of date.
 - **Ship photographs** are looked up by IMO number, which small boats do not have, and shown only if the name agrees too.
   They can be old; the year is given.
-- **Some photographs are stand-ins.** Many small aircraft have never been photographed. For about 110 common types you
-  see another of the same model, and for some US Navy and Coast Guard ships a sister ship. The card says so below it.
+- **Some photographs are stand-ins.** Many small aircraft have never been photographed. For about 150 common types you
+  see another of the same model. So you do when the photograph on file is of another kind of aircraft, as registrations
+  are used again: a new airliner can have the number of an old crop duster. For some US Navy and Coast Guard ships you
+  see a sister ship. The card says so below it.
 
 ## Your privacy
 
@@ -134,7 +139,7 @@ actions:
 | [adsb.fi](https://adsb.fi) | Your place, rounded to 0.01 degree (about a kilometer) | At every update |
 | [Open Waters](https://openwaters.io/ais/) | The area around your place, from the same rounded middle | At every ship update, if ships are on |
 | [adsb.lol](https://www.adsb.lol) | Flight numbers | For the flight in the summary and those you tap |
-| [airport-data.com](https://airport-data.com) | An aircraft's address and registration | When you tap an aircraft |
+| [airport-data.com](https://airport-data.com) | An aircraft's address and registration | When you tap an aircraft, for its photograph and to check what it shows |
 | [Wikimedia](https://commons.wikimedia.org) | A ship's IMO number or the name of a stand-in's file, then the picture itself | When you tap a ship, or an aircraft without a photograph of its own |
 | [OpenFreeMap](https://openfreemap.org) | Which part of the map you look at | When a map is shown |
 

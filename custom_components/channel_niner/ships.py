@@ -22,6 +22,10 @@ MOVING_KEPT = 15 * 60
 RESTING_KEPT = 2 * 3600
 # From this length a ship is worth showing at rest, and is seen from farther.
 LARGE_METERS = 100
+# Wherever there is a receiver, ships in harbor are heard every few minutes. Fewer than
+# this many in so long, or a fiftieth of those known, and nobody is listening there.
+HEARD_LATELY = 30 * 60
+ENOUGH_HEARD = 3
 LONGEST_METERS = 460  # The longest ship ever built was 458. Longer is a typing error.
 
 RESTING_CHOICES = ("large", "all", "none")
@@ -249,6 +253,32 @@ def read_ships(
     return found
 
 
+def hearing(body: Any, now: float) -> str | None:
+    """Say so if too little is heard to tell quiet water from a missing receiver."""
+    listed = body.get("features") if isinstance(body, dict) else None
+    ages = []
+    for raw in listed if isinstance(listed, list) else []:
+        facts = raw.get("properties") if isinstance(raw, dict) else None
+        if not isinstance(facts, dict) or facts.get("kind", "vessel") != "vessel":
+            continue
+        try:
+            seen = datetime.fromisoformat(text(facts.get("seen")))
+        except ValueError:
+            continue
+        ages.append(max(0.0, now - (seen if seen.tzinfo else seen.replace(tzinfo=UTC)).timestamp()))
+    fresh = sum(age <= HEARD_LATELY for age in ages)
+    if fresh >= ENOUGH_HEARD and fresh * 50 >= len(ages):
+        return None
+    unseen = "so ships may be passing unseen."
+    if fresh:
+        return f"Only {fresh} ship{'s' if fresh > 1 else ''} heard in this area in the last half hour, {unseen}"
+    if not ages:
+        return f"Nothing is being heard from this area, {unseen}"
+    hours = round(min(ages) / 3600)
+    long = f"{hours // 24} days" if hours >= 48 else f"{hours} hours" if hours > 1 else "an hour"
+    return f"Nothing has been heard from this area for {long}, {unseen}"
+
+
 def read_credits(body: Any) -> list[dict[str, str]]:
     """Whom to thank, as the reply names them: a name and an address each."""
     named = body.get("attribution") if isinstance(body, dict) else None
@@ -280,7 +310,7 @@ class SeaSummary:
 
     headline: str
     details: str
-    near: int
+    near: int | None  # None if too little is heard to say.
     focus: Ship | None
 
 
@@ -290,9 +320,13 @@ def size(length: float, *, metric: bool) -> str:
 
 
 def summarize_ships(
-    ships: list[Ship], near: float, *, metric: bool, place: str = "home"
+    ships: list[Ship], near: float, *, metric: bool, place: str = "home",
+    unheard: str | None = None,
 ) -> SeaSummary:
-    """Describe the ships under way, which must be sorted nearest first."""
+    """Describe the ships under way, which must be sorted nearest first.
+
+    `unheard` is what to say instead of calling the water quiet.
+    """
     unit = "km" if metric else "mi"
     scale = KM_PER_MILE if metric else 1.0
     span = f"{near * scale:.0f} {unit}"
@@ -301,6 +335,8 @@ def summarize_ships(
     # Large ships are seen from twice as far, and are what one looks up for.
     big = next((ship for ship in moving if ship.large and ship.miles <= near * 2), None)
     ship = big or (close[0] if close else None)
+    if ship is None and unheard:
+        return SeaSummary("No ship reports", unheard, None, None)
     if ship is None:
         beyond = f"; {len(moving)} farther out" if moving else ""
         return SeaSummary(

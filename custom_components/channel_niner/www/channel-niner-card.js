@@ -1189,6 +1189,7 @@
     get _many() { return 'ships'; }
 
     get _none() {
+      if (this._sky?.silent) return ('No ship reports from this area. ' + (this._head.hidden ? text(this._sky.details) : '')).trim();
       const resting = this._sky?.at_rest;
       return 'No ships under way within ' + this._length(this._range, 0) + '.' + (resting ? ' ' + resting + ' at rest, not shown.' : '');
     }

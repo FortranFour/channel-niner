@@ -22,6 +22,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
+    ALBUM_URL,
     CONF_BACKGROUND,
     CONF_NEAR,
     CONF_RANGE,
@@ -69,11 +70,13 @@ from .ship_photos import (
     read_photo,
     read_ship_category,
 )
+from .same_type import same_type
 from .stand_ins import sister_ship, typical_aircraft
 from .ships import (
     SeaSummary,
     Ship,
     for_card,
+    hearing,
     read_credits,
     read_ships,
     summarize_ships,
@@ -333,11 +336,13 @@ class NinerCoordinator(WatchedCoordinator[Sky]):
         self, code: str, registration: str, model: str = ""
     ) -> dict[str, str] | None:
         """A photograph of one aircraft, or else of another of its type."""
-        return await self._own_photo(code, registration) or await self._stand_in(
+        return await self._own_photo(code, registration, model) or await self._stand_in(
             typical_aircraft(model)
         )
 
-    async def _own_photo(self, code: str, registration: str) -> dict[str, str] | None:
+    async def _own_photo(
+        self, code: str, registration: str, model: str
+    ) -> dict[str, str] | None:
         """A small photograph of one aircraft, with its page and photographer."""
         code = code.strip().upper()
         if not HEX.match(code):
@@ -348,26 +353,17 @@ class NinerCoordinator(WatchedCoordinator[Sky]):
         params = {"m": code, "n": "1"}
         if registration := re.sub(r"[^A-Za-z0-9-]", "", registration):
             params["r"] = registration
-        try:
-            async with self._session.get(
-                PHOTO_URL,
-                params=params,
-                headers={"User-Agent": USER_AGENT},
-                timeout=TIMEOUT,
-            ) as reply:
-                if reply.status == 404:
-                    body = None
-                else:
-                    reply.raise_for_status()
-                    body = await reply.json(content_type=None)
-        except (aiohttp.ClientError, TimeoutError, ValueError) as error:
-            raise UpdateFailed(f"airport-data.com: {error}") from error
+        body = await self._album(PHOTO_URL, params)
         listed = body.get("data") if isinstance(body, dict) else None
         first = listed[0] if isinstance(listed, list) and listed else None
         photo = None
         if isinstance(first, dict):
             image, link = text(first.get("image")), text(first.get("link"))
-            if PHOTO_HOST.match(image) and PHOTO_HOST.match(link):
+            if (
+                PHOTO_HOST.match(image)
+                and PHOTO_HOST.match(link)
+                and await self._pictured(code, model)
+            ):
                 photo = {
                     "image": image,
                     "link": link,
@@ -375,6 +371,31 @@ class NinerCoordinator(WatchedCoordinator[Sky]):
                 }
         self._keep(self._photos, code, photo)
         return photo
+
+    async def _pictured(self, code: str, model: str) -> bool:
+        """Whether the album has this aircraft, not an earlier one with its number."""
+        if not model.strip():
+            return True  # It does not say what it is, so there is nothing to compare.
+        raw = self.data.raw if self.data else []
+        described = next(
+            (text(one.get("desc")) for one in raw if text(one.get("hex")).upper() == code), ""
+        )
+        record = await self._album(ALBUM_URL, {"m": code})
+        filed = text(record.get("model")) if isinstance(record, dict) else ""
+        return same_type(model, described, filed)
+
+    async def _album(self, url: str, params: dict[str, str]) -> Any:
+        """Ask airport-data.com, which says 404 when it has nothing."""
+        try:
+            async with self._session.get(
+                url, params=params, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT
+            ) as reply:
+                if reply.status == 404:
+                    return None
+                reply.raise_for_status()
+                return await reply.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as error:
+            raise UpdateFailed(f"airport-data.com: {error}") from error
 
     # ----------------------------------------------------------- the card
 
@@ -445,7 +466,13 @@ class SeaCoordinator(WatchedCoordinator[Sea]):
             ships,
             read_credits(body),
             now,
-            summarize_ships(ships, self.near, metric=self.metric, place=self.place_name),
+            summarize_ships(
+                ships,
+                self.near,
+                metric=self.metric,
+                place=self.place_name,
+                unheard=hearing(body, now),
+            ),
         )
 
     async def async_photo(self, ship_id: str) -> dict[str, str] | None:
@@ -496,6 +523,7 @@ class SeaCoordinator(WatchedCoordinator[Sea]):
             "near": self.near,
             "metric": self.metric,
             "calm": summary is None or summary.focus is None,
+            "silent": bool(summary and summary.near is None),
             "headline": summary.headline if summary else None,
             "details": summary.details if summary else None,
         }

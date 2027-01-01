@@ -6,9 +6,14 @@ from custom_components.channel_niner.stand_ins import _CLASSES, _MODELS, sister_
 def test_aircraft():
     assert typical_aircraft(" c172 ")[1] == "Typical Cessna 172, not this aircraft"
     assert typical_aircraft("S22T") == typical_aircraft("SR22")
-    assert typical_aircraft("") is None and typical_aircraft("B738") is None
+    assert typical_aircraft("") is None and typical_aircraft("B462") is None
     codes = [code for codes, _, _ in _MODELS for code in codes.split()]
     assert len(codes) == len(set(codes)) and all(2 <= len(code) <= 4 for code in codes)
+
+
+def test_common_airliners_have_one():
+    assert typical_aircraft("B38M")[1] == "Typical Boeing 737 MAX 8, not this aircraft"
+    assert all(typical_aircraft(code) for code in "B738 B39M A20N A21N A321 A319 E75L CRJ9 BCS3 B789 A359".split())
 
 
 def test_ships():

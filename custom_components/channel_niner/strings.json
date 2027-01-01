@@ -13,7 +13,7 @@
         "data_description": {
           "range": "The area of the map.",
           "near": "The dashed ring on the map, and what the summary counts.",
-          "ships": "For the Channel Niner Ships card. Positions come from Open Waters AIS, which hears ships near most coasts and ports."
+          "ships": "For the Channel Niner Ships card. Positions come from Open Waters AIS, which hears ships wherever someone nearby runs a receiver."
         }
       }
     },
@@ -40,7 +40,7 @@
           "near": "The dashed ring on the map, and what the summary counts.",
           "watched_seconds": "Aircraft are moved smoothly in between, so more often is rarely worth it.",
           "background_seconds": "For the sensors. adsb.fi is free and run by volunteers.",
-          "ships": "For the Channel Niner Ships card. Positions come from Open Waters AIS, which hears ships near most coasts and ports.",
+          "ships": "For the Channel Niner Ships card. Positions come from Open Waters AIS, which hears ships wherever someone nearby runs a receiver.",
           "ship_range": "The area of the ship map.",
           "ship_near": "The dashed ring on the ship map. Large ships are mentioned from twice as far."
         }

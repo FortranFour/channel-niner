@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "channel_niner"
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 
 CONF_ZONE = "zone"
 CONF_RANGE = "range"
@@ -36,6 +36,7 @@ POSITIONS_URL = "https://opendata.adsb.fi/api/v3/lat/{lat}/lon/{lon}/dist/{dist}
 ROUTE_URL = "https://vrs-standing-data.adsb.lol/routes/{start}/{callsign}.json"
 SHIPS_URL = "https://ais.openwaters.io/v1/vessels?bbox={south},{west},{north},{east}"
 PHOTO_URL = "https://airport-data.com/api/ac_thumb.json"
+ALBUM_URL = "https://airport-data.com/api/ac_info.json"
 
 USER_AGENT = (
     f"ChannelNiner/{VERSION} (Home Assistant; "

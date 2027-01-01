@@ -25,6 +25,7 @@ DOMAIN = "channel_niner"
 FEED = f"https://opendata.adsb.fi/api/v3/lat/{LAT}/lon/{LON}/dist/10"
 ROUTE = "https://vrs-standing-data.adsb.lol/routes/UA/UAL12.json"
 PHOTO = "https://airport-data.com/api/ac_thumb.json"
+ALBUM = "https://airport-data.com/api/ac_info.json"
 OPTIONS = {"zone": "zone.home", "range": 10, "near": 5}
 
 
@@ -191,6 +192,35 @@ async def test_routes_and_photos(hass, aioclient_mock, hass_ws_client):
     assert aioclient_mock.call_count == before
 
 
+async def test_a_number_used_before(hass, aioclient_mock, hass_ws_client):
+    await start(hass, aioclient_mock, plane("ac2c10", 2, t="B38M", desc="BOEING 737 MAX 8", r="N8835Q"))
+    client = await hass_ws_client(hass)
+
+    async def ask(hex_, model):
+        await client.send_json_auto_id({"type": f"{DOMAIN}/photo", "hex": hex_, "registration": "N1", "model": model})
+        return await client.receive_json()
+
+    good = {"image": "https://airport-data.com/a.jpg", "link": "https://airport-data.com/p/1", "photographer": "A"}
+    aioclient_mock.get(PHOTO, json={"status": 200, "data": [good]})
+    aioclient_mock.get(ALBUM, status=500)
+    assert (await ask("ac2c10", "B38M"))["error"]["code"] == "unavailable"  # Cannot tell yet, so nothing is kept.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(PHOTO, json={"status": 200, "data": [good]})
+    aioclient_mock.get(ALBUM, json={"reg": "N8835Q", "model": "1970 Aero Commander S2R", "status": 200})
+    aioclient_mock.get(re.compile(r"https://commons\.wikimedia\.org/.*"), json={"query": {"pages": [{
+        "title": "File:C.jpg", "imageinfo": [{"mime": "image/jpeg", "thumburl": "https://upload.wikimedia.org/c.jpg",
+                                              "descriptionurl": "https://commons.wikimedia.org/wiki/File:C.jpg"}]}]}})
+    shown = (await ask("ac2c10", "B38M"))["result"]["photo"]
+    assert shown["note"] == "Typical Boeing 737 MAX 8, not this aircraft" and shown["image"].endswith("/c.jpg")
+    before = aioclient_mock.call_count
+    assert (await ask("ac2c10", "B38M"))["result"]["photo"] == shown
+    assert aioclient_mock.call_count == before
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(PHOTO, json={"status": 200, "data": [good]})
+    aioclient_mock.get(ALBUM, json={"reg": "N1", "model": "2023 Boeing 737-8", "status": 200})
+    assert (await ask("ac2c11", "B38M"))["result"]["photo"] == good
+
+
 async def test_card_without_setup(hass, hass_ws_client):
     assert await async_setup_component(hass, DOMAIN, {})
     client = await hass_ws_client(hass)
@@ -262,6 +292,23 @@ async def test_ships(hass, aioclient_mock, hass_ws_client):
     assert entry.runtime_data.sea is None
     assert hass.states.get("sensor.channel_niner_ship_summary") is None
     assert hass.states.get("sensor.channel_niner_summary").state == "Quiet skies near home"
+
+
+async def test_nobody_listening(hass, aioclient_mock, hass_ws_client):
+    water = seaside((1, 9), (2, 0), (3, 0), (4, 5))
+    for one in water["features"]:
+        one["properties"]["seen"] = (dt_util.utcnow() - timedelta(hours=15)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    aioclient_mock.get(SHIPS, json=water)
+    await start(hass, aioclient_mock, options={"ships": True})
+    summary = hass.states.get("sensor.channel_niner_ship_summary")
+    assert summary.state == "No ship reports"
+    assert summary.attributes["details"].startswith("Nothing has been heard from this area for 15 hours")
+    assert hass.states.get("sensor.channel_niner_ships_nearby").state == "unknown"
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/subscribe_ships"})
+    await client.receive_json()
+    told = (await client.receive_json())["event"]
+    assert told["ok"] and told["silent"] and told["calm"] and told["ships"] == []
 
 
 async def test_aircraft_go_on_without_ships(hass, aioclient_mock):
