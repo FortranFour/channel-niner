@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+
+- The photograph of an aircraft is shown only when the album's own record names the same model, for
+  light aircraft, private jets and helicopters too. Until now the same maker was enough for most of
+  them, so a Cirrus jet could be shown with a picture of a Cirrus propeller aircraft. When the record
+  does not say, a typical photograph of the type is shown instead, and the card says so.
+
 ## 0.5.0
 
 - The right aircraft in the photograph. Registrations are used again, so a new Southwest 737 could be shown as the crop
